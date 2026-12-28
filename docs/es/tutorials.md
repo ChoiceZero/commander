@@ -1,0 +1,17 @@
+## Usar el móvil como segunda pantalla
+1. Inicia Commander en el ordenador. La ventana de control del servidor indica **En marcha**.
+2. Pulsa **Abrir aplicación anfitriona**, luego **Compartir pantalla**, y elige una pantalla. El estado indica **Compartiendo**.
+3. Escanea el código con el móvil. La aplicación anfitriona muestra el móvil como **quiere vincularse**.
+4. Pulsa **Aceptar**. El móvil muestra tu pantalla.
+
+## Controlar el ordenador tocando
+1. Deja **Cifrado** activado en la ventana de control del servidor para poder escribir.
+2. Conecta el móvil o la tableta como arriba.
+3. Toca y pellizca sobre la imagen. El ordenador responde como a una pantalla táctil.
+4. Abre **Menú**, luego **Teclado**, y escribe. El texto aparece en el ordenador.
+
+## Tener un monitor extra real en KDE
+1. Instala `krfb`.
+2. En la aplicación anfitriona, pulsa **Añadir monitor virtual**. El sistema gana una pantalla nueva.
+3. Colócala en **Ajustes de pantalla**.
+4. Pulsa **Compartir pantalla** y elige el monitor nuevo. Arrastra una ventana hasta él y aparecerá en tu dispositivo.

@@ -5,6 +5,7 @@
 <title>Commander host</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/theme.css">
+<script src="/common.js"></script>
 <style>
   header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
            padding: .6rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -38,59 +39,73 @@
 </style>
 <header>
   <div class="brand"><i aria-hidden="true"></i><h1>Commander</h1></div>
-  <span id="status" class="badge" role="status">Not sharing.</span>
+  <span class="row">
+    <a id="update" target="_blank" rel="noopener" hidden></a>
+    <span id="status" class="badge" role="status"></span>
+    <button id="help" class="ghost" data-i18n="help.about"></button>
+  </span>
 </header>
 <main>
-  <h2>Connect a device</h2>
+  <h2 data-i18n="host.connect">Connect a device</h2>
   <div class="card connect">
     <figure>
-      <img id="qr" alt="QR code that pairs a device" width="196" height="196" hidden>
+      <img id="qr" data-i18n-alt="host.qr" alt="" width="196" height="196" hidden>
       <figcaption id="caption" class="muted"></figcaption>
-      <select id="address" aria-label="Network the code is for" hidden></select>
+      <select id="address" data-i18n-aria-label="host.network" hidden></select>
     </figure>
     <div>
-      <p class="field"><span class="muted">Guest address</span><code id="urls" class="big"></code></p>
-      <p class="field"><span class="muted">PIN</span><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost">New PIN</button></span></p>
+      <p class="field"><span class="muted" data-i18n="host.address">Guest address</span><code id="urls" class="big"></code></p>
+      <p class="field"><span class="muted" data-i18n="pin"></span><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost" data-i18n="host.newPin">New PIN</button></span></p>
       <p id="encryption" class="muted"></p>
       <p id="input" class="muted"></p>
     </div>
   </div>
-  <h2>Screen</h2>
+  <h2 data-i18n="host.screen">Screen</h2>
   <div class="card">
     <p class="row">
-      <button id="share" class="primary">Share a screen</button>
-      <button id="stop">Stop sharing</button>
-      <label><input type="checkbox" id="sound"> Send sound</label>
+      <button id="share" class="primary" data-i18n="host.share">Share a screen</button>
+      <button id="stop" data-i18n="host.stopSharing">Stop sharing</button>
+      <label><input type="checkbox" id="sound"> <span data-i18n="host.sound"></span></label>
     </p>
     <p class="field">
-      <label for="screen" class="muted">Touch lands on</label>
-      <span class="row"><select id="screen"><option value="">whole desktop</option></select><button id="list">List screens</button></span>
+      <label for="screen" class="muted" data-i18n="host.landsOn">Touch lands on</label>
+      <span class="row"><select id="screen"><option value="" data-i18n="host.wholeDesktop"></option></select><button id="list" data-i18n="host.listScreens">List screens</button></span>
     </p>
-    <details id="peek"><summary>Preview</summary><video id="preview" autoplay muted playsinline></video></details>
+    <details id="peek"><summary data-i18n="host.preview">Preview</summary><video id="preview" autoplay muted playsinline></video></details>
   </div>
-  <h2>Devices</h2>
+  <h2 data-i18n="host.devices">Devices</h2>
   <div class="card">
-    <p id="empty" class="muted">No devices yet.</p>
+    <p id="empty" class="muted" data-i18n="host.noDevices">No devices yet.</p>
     <ul id="devices" aria-live="polite"></ul>
   </div>
-  <h2>Server</h2>
+  <h2 data-i18n="host.server">Server</h2>
   <div class="card">
     <p class="row">
-      <button data-admin="settings">Display settings</button>
-      <span id="virtual" class="row"><input id="size" value="1920x1080" aria-label="Virtual monitor size">
-        <button id="monitor">Add virtual monitor</button></span>
-      <button data-admin="quit" class="ghost danger" style="margin-left: auto">Stop server</button>
+      <button data-admin="settings" data-i18n="host.displaySettings"></button>
+      <span id="virtual" class="row"><input id="size" value="1920x1080" data-i18n-aria-label="host.monitorSize">
+        <button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span>
+      <button data-admin="quit" class="ghost danger" style="margin-left: auto" data-i18n="host.stopServer">Stop server</button>
     </p>
   </div>
 </main>
 <script>
 const config = __CONFIG__;
 const $ = id => document.getElementById(id);
+translate();
+document.title = t('host.title');
+$('status').textContent = t('host.notSharing');
+// The other pages learn from this that they were opened by the host app, and how to get back.
+sessionStorage.setItem('hostKey', config.key);
+sessionStorage.setItem('back', location.href);
+if (!pref('setup') && !config.paired) location.replace('/pages#setup');
+$('help').onclick = () => window.open('/pages#help');  // a new window: leaving this one would stop sharing
+dailyUpdate(found => Object.assign($('update'), { hidden: false, href: found.url,
+  textContent: t('update.available', { version: found.tag }) }));
 // The code carries the address and the PIN, so it is redrawn whenever either changes.
 function showCode() {
   const ip = $('address').value, pin = $('pin').textContent;
   $('qr').hidden = !ip || !pin;
-  $('caption').textContent = ip ? 'Scan to pair a phone or tablet' : 'Connect to a network to pair';
+  $('caption').textContent = t(ip ? 'host.scan' : 'host.noCode');
   if ($('qr').hidden) return;
   const source = `/qr.svg?key=${config.key}&address=${ip}&pin=${pin}`;
   if ($('qr').getAttribute('src') !== source) $('qr').src = source;
@@ -98,7 +113,7 @@ function showCode() {
 function showAddresses(found) {
   const online = found.filter(ip => !ip.startsWith('127.'));  // no phone can reach those
   const places = online.map(ip => `${ip}:${config.port}`);
-  $('urls').textContent = places.join('  or  ') || 'No network';
+  $('urls').textContent = places.join(`  ${t('host.or')}  `) || t('host.noNetwork');
   const chosen = $('address').value;
   if (online.join() !== [...$('address').options].map(o => o.value).join()) {
     $('address').replaceChildren(...online.map((ip, i) => new Option(places[i], ip)));
@@ -109,11 +124,9 @@ function showAddresses(found) {
 }
 $('address').onchange = showCode;
 showAddresses(config.addresses);
-$('input').textContent = config.input;
+$('input').textContent = t(config.input);
 $('virtual').hidden = !config.virtual;
-$('encryption').textContent = config.fingerprint
-  ? 'Encrypted. Guests can type. Certificate fingerprint: '
-  : 'Not encrypted: guests cannot type. Start with --encrypt to change that.';
+$('encryption').textContent = t(config.fingerprint ? 'host.encrypted' : 'host.unencrypted') + ' ';
 if (config.fingerprint) {
   const code = document.createElement('code');
   code.id = 'fingerprint';
@@ -126,7 +139,7 @@ const post = (path, data) => fetch(path, { method: 'POST', headers, body: JSON.s
 const say = text => { $('status').textContent = text; $('status').dataset.state = ''; };
 async function admin(data) {
   const response = await post('/admin', data);
-  if (!response.ok) say((await response.json()).error || 'That did not work.');
+  if (!response.ok) say(t((await response.json()).code || 'host.failed'));
   return response.ok;
 }
 
@@ -153,7 +166,7 @@ function sendView(id) {
 
 function status() {
   const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
-  say(stream || own.size ? `Sharing. Connected devices: ${live}` : 'Not sharing.');
+  say(stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
   $('status').dataset.state = stream || own.size ? 'connected' : '';
 }
 
@@ -275,7 +288,7 @@ function reconcile() {
 }
 
 // ---- device list ----
-const LABELS = { pending: 'wants to pair', connected: 'connected', disconnected: 'disconnected', offline: 'offline' };
+const actionName = action => t(action === 'connect' || action === 'disconnect' ? action : 'action.' + action);
 const ACTIONS = { pending: ['accept', 'reject'], connected: ['disconnect'], disconnected: ['connect'], offline: [] };
 const open = new Set();  // devices whose settings are expanded
 let shown = '';
@@ -296,22 +309,23 @@ function deviceSettings(device) {
   const select = (key, options, value = Number) => element('select', {
     onchange: e => change(id, { [key]: value(e.target.value) }) },
     ...options.map(([v, text]) => new Option(text, v, false, String(s[key]) === String(v))));
-  const screens = [['', 'same as above'], ...(details?.screens || []).map((screen, i) => [i, screen.label || 'Screen ' + (i + 1)])];
+  const screens = [['', t('dev.sameAsAbove')],
+    ...(details?.screens || []).map((screen, i) => [i, screen.label || t('dev.screenN', { n: i + 1 })])];
   return element('fieldset', {},
-    element('button', { textContent: own.has(id) ? 'Change its screen' : 'Share another screen with it',
+    element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
       onclick: () => shareWith(id) }),
-    ...(own.has(id) ? [element('button', { textContent: 'Use the main screen', onclick: () => unshare(id) })] : []),
+    ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
     ...(config.virtual && sizes.has(id) ? [element('button', {
-      textContent: `Add a ${sizes.get(id)} virtual monitor`,
+      textContent: t('dev.addMonitor', { size: sizes.get(id) }),
       onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : []),
-    field('Allow control', check('control')),
-    field('Touch lands on', select('screen', screens, String)),
-    element('strong', { textContent: 'Video wall, % of the picture:' }),
-    field('left', number('left', 0, 99)), field('top', number('top', 0, 99)),
-    field('width', number('width', 1, 100)), field('height', number('height', 1, 100)),
-    field('Rotate', select('rotate', [[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']])),
-    field('Flip', check('flip')),
-    field('Brightness', number('brightness', -50, 50)), field('Contrast', number('contrast', -50, 50)));
+    field(t('dev.control'), check('control')),
+    field(t('host.landsOn'), select('screen', screens, String)),
+    element('strong', { textContent: t('dev.wall') }),
+    field(t('dev.left'), number('left', 0, 99)), field(t('dev.top'), number('top', 0, 99)),
+    field(t('dev.width'), number('width', 1, 100)), field(t('dev.height'), number('height', 1, 100)),
+    field(t('dev.rotate'), select('rotate', [[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']])),
+    field(t('dev.flip'), check('flip')),
+    field(t('dev.brightness'), number('brightness', -50, 50)), field(t('dev.contrast'), number('contrast', -50, 50)));
 }
 
 function render() {
@@ -322,12 +336,12 @@ function render() {
   $('empty').hidden = devices.length > 0;
   $('devices').replaceChildren(...devices.map(device => {
     // textContent, never innerHTML: the name comes from the other device
-    const state = element('span', { className: 'badge', textContent: LABELS[device.state] });
+    const state = element('span', { className: 'badge', textContent: t('state.' + device.state) });
     state.dataset.state = device.state;
     const label = element('span', { className: 'who' }, element('b', { textContent: device.name }), state,
       element('small', { className: 'muted mono', textContent: device.ip || '' }));
     const buttons = [...ACTIONS[device.state], ...(device.paired ? ['forget'] : [])].map(action => {
-      const button = element('button', { textContent: action[0].toUpperCase() + action.slice(1),
+      const button = element('button', { textContent: actionName(action),
         className: { accept: 'primary', forget: 'ghost danger' }[action] || '',
         onclick: () => post('/control', { action, id: device.id }) });
       button.setAttribute('aria-label', `${button.textContent} ${device.name}`);
@@ -336,14 +350,14 @@ function render() {
     const item = element('li', {}, element('div', { className: 'row' }, label, ...buttons));
     if (device.paired) {
       const panel = element('details', { open: open.has(device.id) },
-        element('summary', { textContent: 'Display settings' }), deviceSettings(device));
+        element('summary', { textContent: t('host.displaySettings') }), deviceSettings(device));
       panel.ontoggle = () => panel.open ? open.add(device.id) : open.delete(device.id);
       item.append(panel);
     }
     return item;
   }));
   const asking = devices.filter(d => d.state === 'pending').length;
-  document.title = asking ? `(${asking}) Commander host` : 'Commander host';
+  document.title = (asking ? `(${asking}) ` : '') + t('host.title');
 }
 
 // A long poll, not a timer: browsers slow timers down in background windows.
@@ -354,13 +368,13 @@ async function watch() {
       const response = await fetch(`/devices?since=${version}`, { headers });
       if (response.status === 403 || response.status === 404) {
         stop();
-        return say('Server restarted. Close this window.');
+        return say(t('host.restarted'));
       }
       let pin, stopping, addresses;
       ({ version, devices, pin, stopping, addresses } = await response.json());
       if (stopping) {
         stop();
-        say('Server stopped.');
+        say(t('host.stopped'));
         return window.close();
       }
       $('pin').textContent = pin;
@@ -369,7 +383,7 @@ async function watch() {
       reconcile();
     } catch (error) {
       console.error(error);
-      say('Server not running.');
+      say(t('host.notRunning'));
       await new Promise(done => setTimeout(done, 2000));
     }
   }
@@ -394,7 +408,7 @@ async function capture() {
   try {
     media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 60 }, audio: sound && !config.linux });
   } catch (error) {
-    say(`Could not share: ${error.message}`);
+    say(t('host.cannotShare', { error: error.message }));
     return null;
   }
   media.getVideoTracks()[0].contentHint = 'detail';
@@ -402,7 +416,7 @@ async function capture() {
     const track = await soundTrack().catch(console.error);
     if (track) media.addTrack(track);
   }
-  if (sound && !media.getAudioTracks().length) say('Sharing without sound.');
+  if (sound && !media.getAudioTracks().length) say(t('host.noSound'));
   return media;
 }
 
@@ -448,14 +462,14 @@ $('share').onclick = async () => {
 };
 
 $('list').onclick = async () => {
-  if (!window.getScreenDetails) return say('This browser cannot list screens. Use Chrome or Edge.');
+  if (!window.getScreenDetails) return say(t('host.noList'));
   try {
     details = await window.getScreenDetails();
   } catch (error) {
-    return say(`Could not list screens: ${error.message}`);
+    return say(t('host.listFailed', { error: error.message }));
   }
-  $('screen').replaceChildren(new Option('whole desktop', ''), ...details.screens.map((s, i) =>
-    new Option(`${s.label || 'Screen ' + (i + 1)} (${s.width}×${s.height} at ${s.left},${s.top})`, i)));
+  $('screen').replaceChildren(new Option(t('host.wholeDesktop'), ''), ...details.screens.map((s, i) =>
+    new Option(`${s.label || t('dev.screenN', { n: i + 1 })} (${s.width}×${s.height} @ ${s.left},${s.top})`, i)));
   render();
 };
 

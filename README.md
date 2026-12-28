@@ -4,9 +4,25 @@
 
 Use a phone, tablet or laptop as a second screen for your computer, over your local network. A free alternative to Spacedesk.
 
+In English, Spanish, Catalan, French and German, light or dark. Help, tutorials and settings are built in: **Help and about** in the apps.
+
+## Download
+
+Files are on the [releases page](https://github.com/ChoiceZero/commander/releases). The desktop apps need no Python, but still need Chrome, Chromium or Edge. Until the first release, run from source as described below.
+
+| System | File | First start |
+|-|-|-|
+| Windows (x64, ARM64) | `Commander-…-windows-….exe` | Unsigned for now: SmartScreen warns. **More info**, then **Run anyway**. |
+| macOS (Apple silicon `arm64`, Intel `x64`) | `Commander-…-macos-….zip` | Unsigned: after the first refused start, **System Settings → Privacy & Security → Open Anyway**. |
+| Linux (x64, ARM64) | `Commander-…-linux-….tar.gz` | Extract and run `./Commander`. |
+| Android, classic | `commander-guest-…-android.apk` | Allow installing from this source. |
+| Android, Material 3 | `commander-guest-m3-…-android.apk` | The same. |
+
+The desktop app opens the server window, which also has a button for the guest window. `Commander guest` and `Commander server` start those directly. On Windows, **Encrypted** needs the `openssl` program on `PATH` (it comes with Git); untick it otherwise.
+
 ## Host
 
-Needs Python 3 and Chrome, Chromium or Edge.
+From source. Needs Python 3 and Chrome, Chromium or Edge.
 
 ```sh
 python3 host.py                  # Windows: python host.py
@@ -104,7 +120,7 @@ Turn on **USB tethering** on the phone (or Personal Hotspot with a cable on iPho
 
 ### Build the Android app
 
-Needs a JDK 17 or newer, `zip`, and an Android SDK with build-tools and one platform.
+Needs a JDK 17 or newer, Python 3, `zip`, and an Android SDK with build-tools and one platform.
 
 ```sh
 ANDROID_HOME=~/Android/Sdk ./android/build.sh
@@ -168,8 +184,42 @@ Use it on a network you trust.
 
 Paired devices are stored in `~/.commander/devices.json`.
 
+## Privacy
+
+No account, analytics or ads. The screen goes from your computer to your device over your network. The only request to the internet is the update check, which you start yourself or switch on. Details: [PRIVACY.md](PRIVACY.md).
+
+**Settings** in each app exports, imports and clears what it saved. Exports never contain pairings, PINs or certificates.
+
+## Releases
+
+For maintainers. Both workflows run only by hand, under **Actions**: **Prerelease** publishes `0.0.1-nightly.1` style builds, **Release** publishes `0.0.1`, `0.0.2` and so on.
+
+Android needs your own signing key, once. Back it up in two places: without it no installed app can ever be updated.
+
+```sh
+keytool -genkeypair -keystore commander-release.jks -alias commander -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 commander-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # these three prompt for the value
+gh secret set ANDROID_KEY_ALIAS           # commander
+gh secret set ANDROID_KEY_PASSWORD        # the same as the keystore password
+```
+
+### Code signing
+
+Windows files are not signed yet. [SignPath Foundation](https://signpath.org/terms.html) signs open source projects for free once they have a release. After it accepts the project, add its required **Code signing policy** section here, then set the secret `SIGNPATH_API_TOKEN` and the repository variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG`. macOS files stay unsigned.
+
+In a public repository each file also gets a build attestation: `gh attestation verify <file> --repo ChoiceZero/commander`.
+
+## Support
+
+[GitHub Sponsors](https://github.com/sponsors/ChoiceZero) · [Buy Me a Coffee](https://buymeacoffee.com/ChoiceZero) · [Report a bug](https://github.com/ChoiceZero/commander/issues/new?labels=bug)
+
 ## Test
 
 ```sh
 python3 test.py
 ```
+
+## License
+
+[GNU General Public License v3.0](LICENSE). By Unax Martinez Llorente and [ChoiceZero](https://github.com/ChoiceZero). The licenses of bundled third-party code are listed in each app under **Licenses**.

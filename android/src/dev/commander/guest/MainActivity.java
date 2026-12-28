@@ -2,7 +2,9 @@ package dev.commander.guest;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -49,6 +51,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -59,21 +62,63 @@ public class MainActivity extends Activity {
     private static final Pattern ADDRESS =
             Pattern.compile("(?:https?://)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d{1,5}))?/?");
     private static final int DISCOVERY_PORT = 47811;
-    // T3 Code's dark palette
-    private static final int BG = 0xFF000000, CARD = 0xFF111111, FG = 0xFFF5F5F5, MUTED = 0xFFA1A1A1;
-    private static final int BORDER = 0xFF262626, INPUT = 0xFF2E2E2E, PRIMARY = 0xFF346BF1;
+    // T3 Code's palette, dark or light
+    private int bg, card, fg, muted, border, input, primary;
     private WebView web;
     private WifiManager.WifiLock wifi;
+    private Map<String, ?> shown;  // the preferences the address screen was built from
+    private boolean dark;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Prefs.localized(base));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // The settings pages may have changed the language, the theme or what this screen shows.
+        if (web == null && shown != null && !shown.equals(preferences().getAll())) recreate();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (web == null && Prefs.dark(this) != dark) recreate();  // the system switched theme
+    }
+
+    private void openPages(String section) {
+        startActivity(new Intent(this, PagesActivity.class).putExtra("section", section));
+    }
+
+    /** True once, on the very first start. Read before the screen is built. */
+    private boolean firstRun() {
+        if (preferences().contains("setup") || preferences().contains("address")) return false;
+        preferences().edit().putBoolean("setup", true).apply();
+        return true;
+    }
 
     @Override
     protected void onCreate(Bundle state) {
+        dark = Prefs.dark(this);
+        setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         super.onCreate(state);
+        bg = dark ? 0xFF000000 : 0xFFFCFCFC;
+        card = dark ? 0xFF111111 : 0xFFFFFFFF;
+        fg = dark ? 0xFFF5F5F5 : 0xFF18181B;
+        muted = dark ? 0xFFA1A1A1 : 0xFF71717B;
+        border = dark ? 0xFF262626 : 0xFFE4E4E7;
+        input = dark ? 0xFF2E2E2E : 0xFFD4D4D8;
+        primary = dark ? 0xFF346BF1 : 0xFF1B4ED8;
         if (Build.VERSION.SDK_INT >= 29) {
             // Wi-Fi power saving adds tens of milliseconds; this turns it off while the app is in front.
             wifi = getApplicationContext().getSystemService(WifiManager.class)
                     .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "commander");
         }
+        boolean first = firstRun();
         showAddress("");
+        if (first) openPages("setup");
         String last = preferences().getString("address", "");
         if (state == null && preferences().getBoolean("auto", false) && !last.isEmpty()
                 && !ConnectionService.DISCONNECT.equals(getIntent().getAction())) {
@@ -98,14 +143,21 @@ public class MainActivity extends Activity {
     private void stayConnected(String host) {
         if (!preferences().getBoolean("background", true)) return;
         if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+                && !preferences().getBoolean("notify_asked", false)) {
+            preferences().edit().putBoolean("notify_asked", true).apply();  // explain and ask once
+            new AlertDialog.Builder(this)
+                    .setMessage(R.string.notify_why)
+                    .setPositiveButton(R.string.ok, (shown, which) ->
+                            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1))
+                    .setNegativeButton(R.string.not_now, null)
+                    .show();
         }
         startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
     }
 
     private SharedPreferences preferences() {
-        return getPreferences(MODE_PRIVATE);
+        return Prefs.of(this);
     }
 
     private void showAddress(String message) {
@@ -117,12 +169,13 @@ public class MainActivity extends Activity {
             web = null;
         }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        getWindow().getDecorView().setSystemUiVisibility(dark ? View.SYSTEM_UI_FLAG_VISIBLE
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
 
         ImageView mark = new ImageView(this);
-        mark.setImageResource(getResources().getIdentifier("mark", "drawable", getPackageName()));
+        mark.setImageResource(R.drawable.mark);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        TextView title = text("Commander", 18, FG);
+        TextView title = text("Commander", 18, fg);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setPadding(dp(10), 0, 0, 0);
         LinearLayout header = new LinearLayout(this);
@@ -130,35 +183,35 @@ public class MainActivity extends Activity {
         header.addView(mark, dp(30), dp(30));
         header.addView(title);
 
-        TextView label = text("Host address (shown on the host computer)", 13, MUTED);
+        TextView label = text(getString(R.string.address_long), 13, muted);
         EditText address = new EditText(this);
         address.setId(View.generateViewId());
         label.setLabelFor(address.getId());
         address.setHint("192.168.1.5");
-        address.setTextColor(FG);
-        address.setHintTextColor(0xFF6F6F6F);
+        address.setTextColor(fg);
+        address.setHintTextColor(muted);
         address.setTextSize(15);
         address.setSingleLine();
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setText(preferences().getString("address", ""));
         StateListDrawable field = new StateListDrawable();
-        field.addState(new int[] {android.R.attr.state_focused}, shape(CARD, PRIMARY, 8));
-        field.addState(new int[0], shape(CARD, INPUT, 8));
+        field.addState(new int[] {android.R.attr.state_focused}, shape(card, primary, 8));
+        field.addState(new int[0], shape(card, input, 8));
         address.setBackground(field);
         address.setPadding(dp(12), dp(12), dp(12), dp(12));
-        Button connect = button("Connect", true);
+        Button connect = button(getString(R.string.connect), true);
         connect.setOnClickListener(view -> connect(address.getText().toString().trim()));
-        TextView status = text(message, 13, MUTED);
+        TextView status = text(message, 13, muted);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         LinearLayout options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
-        options.setBackground(shape(CARD, BORDER, 12));
+        options.setBackground(shape(card, border, 12));
         options.setPadding(dp(14), dp(4), dp(14), dp(4));
-        options.addView(option("Connect automatically", "auto", false));
-        options.addView(option("Stay connected in background", "background", true));
+        options.addView(option(getString(R.string.auto), "auto", false));
+        options.addView(option(getString(R.string.background), "background", true));
 
-        Button search = button("Search for hosts", false);
+        Button search = button(getString(R.string.search), false);
         LinearLayout hosts = new LinearLayout(this);
         hosts.setOrientation(LinearLayout.VERTICAL);
         search.setOnClickListener(view -> discover(hosts));
@@ -175,13 +228,18 @@ public class MainActivity extends Activity {
         add(layout, options, 10);
         add(layout, search, 16);
         add(layout, hosts, 0);
+        Button help = button(getString(R.string.help), false);
+        help.setOnClickListener(view -> openPages("about"));
+        add(layout, help, 16);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
+        scroll.setBackgroundColor(bg);
+        scroll.setFitsSystemWindows(true);
         scroll.addView(layout);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
         setContentView(scroll);
+        shown = preferences().getAll();
         discover(hosts);
     }
 
@@ -212,15 +270,15 @@ public class MainActivity extends Activity {
         return shape;
     }
 
-    private Button button(String label, boolean primary) {
+    private Button button(String label, boolean filled) {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
         button.setTextSize(14);
-        button.setTextColor(primary ? 0xFFFFFFFF : FG);
+        button.setTextColor(filled ? 0xFFFFFFFF : fg);
         button.setStateListAnimator(null);  // no shadow
-        Drawable box = shape(primary ? PRIMARY : CARD, primary ? PRIMARY : INPUT, 8);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), box, null));
+        Drawable box = shape(filled ? primary : card, filled ? primary : input, 8);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(filled || dark ? 0x33FFFFFF : 0x22000000), box, null));
         return button;
     }
 
@@ -228,11 +286,11 @@ public class MainActivity extends Activity {
         Switch option = new Switch(this);
         option.setText(label);
         option.setTextSize(14);
-        option.setTextColor(FG);
+        option.setTextColor(fg);
         option.setMinHeight(dp(48));
         int[][] states = {{android.R.attr.state_checked}, {}};
-        option.setThumbTintList(new ColorStateList(states, new int[] {PRIMARY, 0xFFBBBBBB}));
-        option.setTrackTintList(new ColorStateList(states, new int[] {0xFF1C3A8A, 0xFF555555}));
+        option.setThumbTintList(new ColorStateList(states, new int[] {primary, dark ? 0xFFBBBBBB : 0xFFF4F4F5}));
+        option.setTrackTintList(new ColorStateList(states, new int[] {dark ? 0xFF1C3A8A : 0xFF9DB4F0, dark ? 0xFF555555 : 0xFFD4D4D8}));
         option.setChecked(preferences().getBoolean(preference, fallback));
         option.setOnCheckedChangeListener((box, on) -> preferences().edit().putBoolean(preference, on).apply());
         return option;
@@ -291,7 +349,7 @@ public class MainActivity extends Activity {
     private void connect(String address) {
         Matcher match = ADDRESS.matcher(address);
         if (!match.matches()) {
-            showAddress("Type an address such as 192.168.1.5");
+            showAddress(getString(R.string.type_address));
             return;
         }
         preferences().edit().putString("address", address).apply();
@@ -302,7 +360,7 @@ public class MainActivity extends Activity {
         boolean encrypted = address.startsWith("https://") || preferences().contains(pinName);
 
         web = new WebView(this);
-        web.setBackgroundColor(BG);  // no white flash while the page loads
+        web.setBackgroundColor(bg);  // no white flash while the page loads
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);  // remembers the pairing
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
@@ -326,23 +384,24 @@ public class MainActivity extends Activity {
                     handler.proceed();
                     return;
                 }
-                String warning = known == null ? "" : "WARNING: this host's certificate CHANGED.\n\n";
+                String title = getString(known == null ? R.string.trust_title : R.string.changed_title);
+                String body = getString(known == null ? R.string.trust_body : R.string.changed_body);
                 AlertDialog dialog = new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Trust this host?")
-                        .setMessage(warning + "Compare with the fingerprint in the host app:\n\n" + fingerprint)
+                        .setTitle(title)
+                        .setMessage(body + ":\n\n" + fingerprint)
                         .setCancelable(false)
-                        .setPositiveButton("Trust", (shown, which) -> {
+                        .setPositiveButton(known == null ? R.string.trust : R.string.trust_new, (shown, which) -> {
                             preferences().edit().putString(pinName, fingerprint).apply();
                             handler.proceed();
                         })
-                        .setNegativeButton("Cancel", (shown, which) -> {
+                        .setNegativeButton(R.string.cancel, (shown, which) -> {
                             handler.cancel();
                             if (view == web) showAddress("");  // rather than a black screen
                         })
                         .show();
-                dialog.getWindow().setBackgroundDrawable(shape(CARD, INPUT, 12));
+                dialog.getWindow().setBackgroundDrawable(shape(card, input, 12));
                 for (int which : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
-                    dialog.getButton(which).setTextColor(PRIMARY);
+                    dialog.getButton(which).setTextColor(primary);
                     dialog.getButton(which).setAllCaps(false);
                 }
             }
@@ -351,7 +410,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 view.post(() -> {
-                    if (view == web) showAddress("The page stopped. Connect again");
+                    if (view == web) showAddress(getString(R.string.page_stopped));
                 });
                 return true;
             }
@@ -361,9 +420,8 @@ public class MainActivity extends Activity {
                 if (request.isForMainFrame()) {
                     view.post(() -> {
                         if (view == web) {
-                            showAddress(encrypted && !address.startsWith("https://")
-                                    ? "No encrypted host there, and this one was encrypted before"
-                                    : "Cannot reach the host");
+                            showAddress(getString(encrypted && !address.startsWith("https://")
+                                    ? R.string.was_encrypted : R.string.unreachable));
                         }
                     });
                 }
@@ -376,7 +434,8 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + port + "/?theme=dark&name=" + Uri.encode(Build.MODEL));
+        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + port + "/?app=android&theme=" + (dark ? "dark" : "light")
+                + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL));
     }
 
     private static String fingerprint(SslCertificate certificate) {

@@ -1,0 +1,32 @@
+## Ein Gerät verbinden
+1. Auf dem Computer Commander starten und **Bildschirm freigeben** anklicken.
+2. Auf dem anderen Gerät den Code in der Host-App scannen oder die dort angezeigte Adresse für Gäste öffnen und die PIN eingeben.
+3. In der Host-App **Annehmen** anklicken. Ein gekoppeltes Gerät verbindet sich danach ohne Nachfrage.
+
+## Steuerung per Berührung
+Steht **Touch** auf **Touchscreen** (im **Menü**), wirken die Finger wie ein Touchscreen am Computer: bis zu zehn, also funktionieren Zoomen mit zwei Fingern und die Gesten des Desktops.
+
+Mit **Maus** oder **Trackpad**: Ziehen bewegt den Zeiger, Tippen klickt, Halten und Loslassen ist ein Rechtsklick, Halten und Ziehen zieht, zwei Finger scrollen, ein Zwei-Finger-Tipp öffnet die Tastatur.
+
+`Alt+Umschalt` gibt Tastatur und Maus an das Gerät zurück und dann wieder an den Computer.
+
+## Das Gerät verbindet sich nicht
+- Beide müssen im selben Netzwerk sein. Ein USB-Kabel funktioniert mit USB-Tethering.
+- In der Firewall des Computers TCP-Port 8080 und UDP-Port 47811 freigeben.
+- Nach mehreren falschen PINs in der Host-App **Neue PIN** drücken.
+
+## Berührung, Maus oder Tippen tun nichts
+- In der Host-App **Steuerung erlauben** für das Gerät prüfen.
+- Zum Tippen braucht es **Verschlüsselt** (`--encrypt`).
+- Unter Linux ist Zugriff auf `/dev/uinput` nötig. Bis zum nächsten Neustart: `sudo setfacl -m u:$USER:rw /dev/uinput`. Damit kann jedes gestartete Programm Eingaben vortäuschen.
+- Unter Wayland mit mehreren Monitoren in den Anzeigeeinstellungen wählen, welchen Monitor der Touchscreen abdeckt, oder **Maus** nehmen.
+
+## Das Bild ist langsam oder unscharf
+- USB-Kabel oder 5-GHz-WLAN in Routernähe verwenden.
+- Im **Menü** **Auflösung** oder **Bildrate** senken oder **Qualität** erhöhen, wenn das Netzwerk es erlaubt.
+
+## Erweitern statt spiegeln
+Unter KDE in der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben. Sonst einen mit dem System oder einem virtuellen Anzeigetreiber anlegen.
+
+## Wo deine Daten liegen
+Der Computer speichert gekoppelte Geräte und Einstellungen im Ordner `.commander` im persönlichen Ordner. Jeder Browser und jede App speichert die eigene Kopplung. Unter **Einstellungen** lassen sie sich exportieren, importieren und löschen.

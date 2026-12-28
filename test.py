@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -15,10 +16,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import xml.dom.minidom
 from pathlib import Path
 
+import bundle
 import guest as guest_app
 import inputs
+import prefs
 import qr
 import server as commander
 
@@ -275,7 +279,7 @@ else:
     assert list(inputs.keystrokes(spanish, "\U0001F600")) == []
 
 # autostart entries
-if os.name == "posix":
+if sys.platform == "linux":
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
     entry = commander.autostart("commander-test", ["/a b/server.py"], True)
     assert '"/a b/server.py"' in entry.read_text()
@@ -310,6 +314,73 @@ else:
                           capture_output=True, check=True).stdout
     assert guest_app.spki_hash(der) == base64.b64encode(hashlib.sha256(spki).digest()).decode()
     srv.shutdown()
+# languages: every one has every key, with the same placeholders
+tables = bundle.strings()
+assert set(tables) == {"en", "es", "ca", "fr", "de"}
+placeholders = lambda text: sorted(re.findall(r"\{\w+\}|%[ds]", text))
+for lang, table in tables.items():
+    assert set(table) == set(tables["en"]), (lang, set(table) ^ set(tables["en"]))
+    for key, text in table.items():
+        assert text and placeholders(text) == placeholders(tables["en"][key]), (lang, key)
+# every key the code asks for exists
+for source in ("common.js", "view.html", "host.html", "pages.html", "host.py", "guest.py", "ui.py", "server.py"):
+    text = Path(__file__).with_name(source).read_text(encoding="utf-8")
+    for key in re.findall(r"""(?:\bt\(|data-i18n(?:-[a-z-]+)?=|"code": |button\()['"]([a-z]+(?:\.[a-zA-Z_]+)+)['"]""", text):
+        assert key in tables["en"], (source, key)
+
+# the pages: served whole, offline, with the license and no marker left
+srv = start(Path(tempfile.mkdtemp()) / "devices.json")
+pages = call("/pages")[1].decode()
+assert "GNU GENERAL PUBLIC LICENSE" in pages and not re.search(r"__[A-Z]+__", pages)
+assert call("/common.js")[1].decode().startswith("const APP = {")
+srv.shutdown()
+
+# the Android builds' strings
+folder = Path(tempfile.mkdtemp())
+bundle.android_strings(folder)
+assert sorted(path.name for path in folder.iterdir()) == ["values", "values-ca", "values-de", "values-es", "values-fr"]
+assert '<string name="hosts">%d hosts found</string>' in (folder / "values" / "strings.xml").read_text(encoding="utf-8")
+for path in folder.glob("*/strings.xml"):
+    xml.dom.minidom.parse(str(path))
+
+# desktop settings: only known keys of the right type come in, and pins never go out
+os.environ.pop("XDG_CONFIG_HOME", None)
+prefs.DATA = Path(tempfile.mkdtemp())
+prefs.autostart = lambda *a: None
+prefs.save("guest", address="pc.local", pins={"pc.local:8080": "AA"})
+prefs.save("settings", lang="fr", theme="light")
+assert prefs.language() == "fr" and prefs.t("connect") == tables["fr"]["connect"] and prefs.dark() is False
+exported = prefs.export_text()
+assert "pc.local" in exported and "pins" not in exported and '"AA"' not in exported
+wanted = prefs.parse_import(exported)
+assert wanted["guest"] == {"address": "pc.local"}
+for bad in ("", "[]", "{}", '{"app":"commander","formatVersion":1}',
+            '{"app":"commander","formatVersion":1,"desktop":{"guest":{"pins":{}}}}',
+            '{"app":"commander","formatVersion":1,"desktop":{"guest":{"boot":"yes"}}}',
+            '{"app":"commander","formatVersion":1,"desktop":{"other":{}}}', "x" * 100_001):
+    assert prefs.parse_import(bad) == "data.invalid", bad[:60]
+assert prefs.parse_import('{"app":"commander","formatVersion":2}') == "data.newer"
+prefs.apply_import({"guest": {"auto": True}}, replace=True)
+assert prefs.read("guest") == {"pins": {"pc.local:8080": "AA"}, "auto": True} and prefs.read("settings") == {}
+prefs.clear()
+assert not any(prefs.DATA.iterdir())
+
+# update check: nightly sorts below its release, and 0.0.10 above 0.0.9
+if shutil.which("node"):
+    script = Path(__file__).with_name("common.js").read_text(encoding="utf-8")
+    functions = script[script.index("function rank("):script.index("async function releases(")]
+    subprocess.run(["node", "-e", functions + """
+const assert = require('assert');
+assert(newer('0.0.10', '0.0.9') && newer('0.0.2', '0.0.2-nightly.3') && newer('0.0.2-nightly.10', '0.0.2-nightly.9'));
+assert(!newer('0.0.1', '0.0.1') && !newer('0.0.2-nightly.1', '0.0.2') && !newer('junk', '0.0.1'));"""], check=True)
+
+# release versions
+sys.path.insert(0, str(Path(__file__).with_name(".github") / "scripts"))
+import release  # noqa: E402
+assert release.plan([], [], "stable")["version"] == "0.0.1"
+assert release.plan(["0.0.1"], [], "nightly")["version"] == "0.0.2-nightly.1"
+assert release.plan(["0.0.1", "0.0.2-nightly.1"], [], "stable")["version"] == "0.0.2"
+
 # the control window's server: runs until its pipe closes
 with socket.socket() as free:
     free.bind(("127.0.0.1", 0))

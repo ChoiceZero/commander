@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
@@ -21,18 +22,24 @@ public class ConnectionService extends Service {
     private PowerManager.WakeLock awake;
 
     @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Prefs.localized(base));
+    }
+
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel("connection", "Connection", NotificationManager.IMPORTANCE_LOW));
+                new NotificationChannel("connection", getString(R.string.channel), NotificationManager.IMPORTANCE_LOW));
         Intent open = new Intent(this, MainActivity.class);
         Intent disconnect = new Intent(this, MainActivity.class).setAction(DISCONNECT);
         Notification notification = new Notification.Builder(this, "connection")
-                .setSmallIcon(getResources().getIdentifier("stat", "drawable", getPackageName()))
+                .setSmallIcon(R.drawable.stat)
                 .setContentTitle("Commander")
-                .setContentText("Staying connected to " + intent.getStringExtra("host"))
+                .setContentText(getString(R.string.staying, intent.getStringExtra("host")))
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                 .addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Disconnect",
+                        Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                        getString(R.string.disconnect),
                         PendingIntent.getActivity(this, 1, disconnect, PendingIntent.FLAG_IMMUTABLE)).build())
                 .setOngoing(true)
                 .build();

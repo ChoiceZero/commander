@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import plistlib
 import queue
 import re
 import secrets
@@ -21,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from inputs import apply_input, open_input
+import bundle
 import qr
 
 ROOT = Path(__file__).resolve().parent
@@ -205,12 +207,18 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, (ROOT / "view.html").read_bytes(), "text/html; charset=utf-8")
         elif url.path == "/icon.svg":
             self.reply(200, (ROOT / "assets" / "icon.svg").read_bytes(), "image/svg+xml")
+        elif url.path == "/common.js":
+            self.reply(200, bundle.script().encode(), "text/javascript; charset=utf-8")
+        elif url.path == "/pages":  # help, about, settings and the other pages
+            self.reply(200, bundle.page().encode(), "text/html; charset=utf-8")
         elif url.path == "/theme.css":
             self.reply(200, (ROOT / "theme.css").read_bytes(), "text/css; charset=utf-8")
         # The key in the link keeps other user accounts on this computer out.
         elif self.path == f"/host?key={server.host_key}" and self.local():
             page = (ROOT / "host.html").read_text(encoding="utf-8")
-            config = {"key": server.host_key, "input": server.input_status, "fingerprint": server.fingerprint,
+            no_input = "input.uinput" if sys.platform == "linux" else "input.unsupported"
+            config = {"key": server.host_key, "input": "input.on" if server.backend else no_input,
+                      "fingerprint": server.fingerprint, "paired": bool(server.devices),
                       "addresses": server.addresses(), "port": server.server_address[1],
                       "linux": sys.platform == "linux",
                       "virtual": bool(shutil.which("krfb-virtualmonitor"))}
@@ -299,16 +307,16 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=server.shutdown).start()
         elif action == "settings":
             if not open_display_settings():
-                return 409, {"error": "Open your system's display settings by hand."}
+                return 409, {"code": "err.settings"}
         elif action == "monitor":
             monitor = start_virtual_monitor(str(data["size"]), len(server.monitors) + 1)
             if not monitor:
-                return 409, {"error": "Needs krfb-virtualmonitor (KDE) and a size such as 1920x1080."}
+                return 409, {"code": "err.monitor"}
             server.monitors.append(monitor)
         elif action == "audio":
             server.audio_module = server.audio_module or start_audio_source()
             if not server.audio_module:
-                return 409, {"error": "Could not capture system sound (needs pactl)."}
+                return 409, {"code": "err.audio"}
         else:
             return 400, {}
         return 200, {}
@@ -406,12 +414,24 @@ class Handler(BaseHTTPRequestHandler):
         return 200, {"key": key}
 
 
+def command(role):
+    """How to run server.py or guest.py again. The built app takes the role as its first argument."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, role]
+    return [sys.executable, str(ROOT / f"{role}.py")]
+
+
 def find_browser():
     """A Chromium browser that can open a page as a standalone app window."""
     for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
                  "microsoft-edge", "microsoft-edge-stable", "chrome", "msedge"):
         if shutil.which(name):
             return shutil.which(name)
+    for name in ("Google Chrome", "Microsoft Edge", "Chromium"):  # macOS keeps them off the PATH
+        for base in (Path("/Applications"), Path.home() / "Applications"):
+            path = base / f"{name}.app" / "Contents" / "MacOS" / name
+            if path.exists():
+                return str(path)
     for base in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
         for tail in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
             path = Path(os.environ.get(base, "/nonexistent")) / tail
@@ -533,8 +553,14 @@ def autostart(name, arguments, enabled):
     """Start `python arguments...` when the user logs in, or stop doing so."""
     if sys.platform == "win32":
         folder = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup"
-        path, python = folder / f"{name}.bat", Path(sys.executable).with_name("pythonw.exe")
+        path, python = folder / f"{name}.bat", Path(sys.executable)
+        if not getattr(sys, "frozen", False):
+            python = python.with_name("pythonw.exe")  # no console window
         content = f'@start "" {subprocess.list2cmdline([str(python), *arguments])}\n'
+    elif sys.platform == "darwin":
+        path = Path.home() / "Library/LaunchAgents" / f"{name}.plist"
+        content = plistlib.dumps({"Label": name, "ProgramArguments": [sys.executable, *arguments],
+                                  "RunAtLoad": True}).decode()
     else:
         path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart" / f"{name}.desktop"
         command = " ".join('"' + a.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -567,7 +593,7 @@ def main():
     if args.autostart:
         options = [a for i, a in enumerate(sys.argv[1:], 1)
                    if not a.startswith("--autostart") and sys.argv[i - 1] != "--autostart"]
-        path = autostart("commander-host", [str(ROOT / "server.py"), *options], args.autostart == "on")
+        path = autostart("commander-host", [*command("server")[1:], *options], args.autostart == "on")
         print(f"Autostart {args.autostart}: {path}")
         return
 

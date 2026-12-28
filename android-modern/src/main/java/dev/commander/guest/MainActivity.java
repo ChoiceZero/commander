@@ -1,6 +1,8 @@
 package dev.commander.guest;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -31,6 +33,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -41,6 +44,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.listitem.ListItemLayout;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
@@ -61,6 +65,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -76,6 +81,8 @@ public class MainActivity extends AppCompatActivity {
     private static final int DISCOVERY_PORT = 47811;
     private WebView web;
     private WifiManager.WifiLock wifi;
+    private Map<String, ?> shown;  // the preferences the address screen was built from
+    private boolean dark;
     private BottomSheetDialog trust;
 
     /** Back closes the connection and returns to the address screen. */
@@ -92,21 +99,58 @@ public class MainActivity extends AppCompatActivity {
                 if (result.getContents() != null) {
                     pair(result.getContents());
                 } else if (data != null && data.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION)) {
-                    showAddress("Allow the camera to scan, or type the address");
+                    showAddress(getString(R.string.allow_camera));
                 }  // otherwise the user backed out
             });
 
     @Override
+    protected void attachBaseContext(Context base) {
+        // Set before the theme is resolved: this activity handles uiMode, so a later change would repaint only half.
+        String theme = Prefs.of(base).getString("theme", "");
+        AppCompatDelegate.setDefaultNightMode(theme.equals("dark") ? AppCompatDelegate.MODE_NIGHT_YES
+                : theme.equals("light") ? AppCompatDelegate.MODE_NIGHT_NO : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        super.attachBaseContext(Prefs.localized(base));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // The settings pages may have changed the language, the theme or what this screen shows.
+        if (web == null && shown != null && !shown.equals(preferences().getAll())) recreate();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (web == null && Prefs.dark(this) != dark) recreate();  // the system switched theme
+    }
+
+    private void openPages(String section) {
+        startActivity(new Intent(this, PagesActivity.class).putExtra("section", section));
+    }
+
+    /** True once, on the very first start. Read before the screen is built. */
+    private boolean firstRun() {
+        if (preferences().contains("setup") || preferences().contains("address")) return false;
+        preferences().edit().putBoolean("setup", true).apply();
+        return true;
+    }
+
+    @Override
     protected void onCreate(Bundle state) {
-        EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
+        SystemBarStyle bar = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, resources -> Prefs.dark(this));
+        EdgeToEdge.enable(this, bar, bar);
         super.onCreate(state);
+        dark = Prefs.dark(this);
         getOnBackPressedDispatcher().addCallback(this, back);
         if (Build.VERSION.SDK_INT >= 29) {
             // Wi-Fi power saving adds tens of milliseconds; this turns it off while the app is in front.
             wifi = getApplicationContext().getSystemService(WifiManager.class)
                     .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "commander");
         }
+        boolean first = firstRun();
         showAddress(null);
+        if (first) openPages("setup");
         String last = preferences().getString("address", "");
         if (state == null && preferences().getBoolean("auto", false) && !last.isEmpty()
                 && !ConnectionService.DISCONNECT.equals(getIntent().getAction())) {
@@ -132,14 +176,21 @@ public class MainActivity extends AppCompatActivity {
     private void stayConnected(String host) {
         if (!preferences().getBoolean("background", true)) return;
         if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+                && !preferences().getBoolean("notify_asked", false)) {
+            preferences().edit().putBoolean("notify_asked", true).apply();  // explain and ask once
+            new MaterialAlertDialogBuilder(this)
+                    .setMessage(R.string.notify_why)
+                    .setPositiveButton(R.string.ok, (shown, which) ->
+                            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1))
+                    .setNegativeButton(R.string.not_now, null)
+                    .show();
         }
         startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
     }
 
     private SharedPreferences preferences() {
-        return getPreferences(MODE_PRIVATE);
+        return Prefs.of(this);
     }
 
     private void showAddress(String error) {
@@ -155,6 +206,10 @@ public class MainActivity extends AppCompatActivity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .show(WindowInsetsCompat.Type.systemBars());
+        if (Prefs.dark(this) != dark) {  // the system switched theme during the session
+            recreate();
+            return;
+        }
         setContentView(R.layout.address);
         keepClearOfBars(((ViewGroup) findViewById(android.R.id.content)).getChildAt(0),
                 WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -177,7 +232,7 @@ public class MainActivity extends AppCompatActivity {
                 .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 // The library's own dialog for a refused camera speaks of a broken one.
                 .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
-                .setPrompt("Point at the code in the host app")
+                .setPrompt(getString(R.string.scan_prompt))
                 .setBeepEnabled(false)
                 .setOrientationLocked(false);
         findViewById(R.id.scan).setOnClickListener(view -> {
@@ -192,6 +247,8 @@ public class MainActivity extends AppCompatActivity {
         TextView state = findViewById(R.id.found_state);
         LinearLayout hosts = findViewById(R.id.hosts);
         findViewById(R.id.search).setOnClickListener(view -> discover(state, hosts));
+        findViewById(R.id.help).setOnClickListener(view -> openPages("about"));
+        shown = preferences().getAll();
         // Attached first, so that the result of a search for an earlier screen is dropped.
         state.post(() -> discover(state, hosts));
     }
@@ -227,11 +284,9 @@ public class MainActivity extends AppCompatActivity {
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         sheet.setContentView(R.layout.trust_sheet);
         TextView title = sheet.findViewById(R.id.title);
-        title.setText(changed ? "Certificate changed" : "Trust this host?");
+        title.setText(changed ? R.string.changed_title : R.string.trust_title);
         if (changed) title.setTextColor(MaterialColors.getColor(title, androidx.appcompat.R.attr.colorError));
-        ((TextView) sheet.findViewById(R.id.body)).setText(changed
-                ? "This is not the certificate you trusted before. Continue only if the host app shows this fingerprint"
-                : "Check that the host app shows the same fingerprint");
+        ((TextView) sheet.findViewById(R.id.body)).setText(changed ? R.string.changed_body : R.string.trust_body);
         ((TextView) sheet.findViewById(R.id.fingerprint)).setText(grid(fingerprint));
 
         boolean[] answered = {false};
@@ -239,14 +294,14 @@ public class MainActivity extends AppCompatActivity {
         MaterialButton secondary = sheet.findViewById(R.id.secondary);
         MaterialButton accept = changed ? secondary : primary;
         MaterialButton refuse = changed ? primary : secondary;
-        accept.setText(changed ? "Trust new certificate" : "Trust");
+        accept.setText(changed ? R.string.trust_new : R.string.trust);
         if (changed) accept.setTextColor(MaterialColors.getColor(accept, androidx.appcompat.R.attr.colorError));
         accept.setOnClickListener(view -> {
             answered[0] = true;
             sheet.dismiss();
             yes.run();
         });
-        refuse.setText("Cancel");
+        refuse.setText(R.string.cancel);
         refuse.setOnClickListener(view -> sheet.cancel());
         sheet.setOnDismissListener(dismissed -> {
             if (trust == sheet) trust = null;
@@ -277,7 +332,7 @@ public class MainActivity extends AppCompatActivity {
         View searching = findViewById(R.id.searching);
         searching.setVisibility(View.VISIBLE);
         state.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null);
-        state.setText("Searching…");
+        state.setText(R.string.searching);
         new Thread(() -> {
             Set<String> found = new LinkedHashSet<>();
             try (DatagramSocket socket = new DatagramSocket()) {
@@ -329,8 +384,9 @@ public class MainActivity extends AppCompatActivity {
                 for (int i = 0; i < hosts.getChildCount(); i++) {
                     ((ListItemLayout) hosts.getChildAt(i)).updateAppearance(i, hosts.getChildCount());
                 }
-                if (found.isEmpty()) status(state, "No host found", R.color.muted);
-                else status(state, found.size() == 1 ? "1 host found" : found.size() + " hosts found", R.color.found);
+                if (found.isEmpty()) status(state, getString(R.string.no_host), R.color.muted);
+                else status(state, found.size() == 1 ? getString(R.string.one_host)
+                        : getString(R.string.hosts, found.size()), R.color.found);
             });
         }).start();
     }
@@ -339,7 +395,7 @@ public class MainActivity extends AppCompatActivity {
     private void pair(String scanned) {
         Matcher code = CODE.matcher(scanned);
         if (code.matches()) connect(code.group(1), code.group(2), code.group(3));
-        else showAddress("That is not a Commander pairing code");
+        else showAddress(getString(R.string.bad_code));
     }
 
     private void connect(String address) {
@@ -350,7 +406,7 @@ public class MainActivity extends AppCompatActivity {
     private void connect(String address, String pin, String scanned) {
         Matcher match = ADDRESS.matcher(address);
         if (!match.matches()) {
-            showAddress("Type an address such as 192.168.1.5");
+            showAddress(getString(R.string.type_address));
             return;
         }
         preferences().edit().putString("address", address).apply();
@@ -361,7 +417,7 @@ public class MainActivity extends AppCompatActivity {
         boolean encrypted = address.startsWith("https://") || preferences().contains(pinName);
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);  // no white flash while the page loads
+        web.setBackgroundColor(dark ? Color.BLACK : 0xFFFCFCFC);  // no white flash while the page loads
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);  // remembers the pairing
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
@@ -386,7 +442,7 @@ public class MainActivity extends AppCompatActivity {
                     // Posted, as this is a callback of the view being destroyed, and posted before
                     // cancelling, or the failed load would report "cannot reach" first.
                     view.post(() -> {
-                        if (view == web) showAddress("The certificate does not match the code");
+                        if (view == web) showAddress(getString(R.string.code_mismatch));
                     });
                     handler.cancel();
                     return;
@@ -413,7 +469,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 view.post(() -> {
-                    if (view == web) showAddress("The page stopped. Connect again");
+                    if (view == web) showAddress(getString(R.string.page_stopped));
                 });
                 return true;
             }
@@ -429,9 +485,8 @@ public class MainActivity extends AppCompatActivity {
                 if (request.isForMainFrame()) {
                     view.post(() -> {
                         if (view == web) {
-                            showAddress(encrypted && !address.startsWith("https://")
-                                    ? "No encrypted host there, and this one was encrypted before"
-                                    : "Cannot reach the host");
+                            showAddress(getString(encrypted && !address.startsWith("https://")
+                                    ? R.string.was_encrypted : R.string.unreachable));
                         }
                     });
                 }
@@ -450,7 +505,8 @@ public class MainActivity extends AppCompatActivity {
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());
-        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + port + "/?theme=dark&name=" + Uri.encode(Build.MODEL)
+        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + port + "/?app=android&theme=" + (dark ? "dark" : "light")
+                + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL)
                 + (pin == null ? "" : "#pin=" + pin));
     }
 

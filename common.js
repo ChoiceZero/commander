@@ -1,0 +1,90 @@
+// Shared by every page: language, theme, bug reports, the update check and the last-resort error screen.
+// The server, or bundle.py, puts `const APP` (app.json) and `const STRINGS` (i18n/) in front of this.
+// Old Android WebViews (before Chrome 86) lack it.
+if (!Element.prototype.replaceChildren)  // no `||=` here: those WebViews cannot parse it either
+  Element.prototype.replaceChildren = function (...nodes) { this.textContent = ''; this.append(...nodes); };
+
+const query = new URLSearchParams(location.search);
+const pref = name => { try { return localStorage.getItem(name) || ''; } catch { return ''; } };
+const LANG = [query.get('lang'), pref('lang'), ...navigator.languages]
+  .map(tag => (tag || '').slice(0, 2).toLowerCase()).find(tag => tag in STRINGS) || 'en';
+function t(key, values = {}) {
+  const text = STRINGS[LANG][key] ?? STRINGS.en[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
+}
+document.documentElement.lang = LANG;
+
+// "light", "dark", or nothing to follow the system. The Android apps pass theirs in the address.
+function applyTheme() {
+  const theme = query.get('theme') || pref('theme');
+  document.documentElement.classList.toggle('dark', theme === 'dark');
+  document.documentElement.classList.toggle('light', theme === 'light');
+}
+applyTheme();
+
+function translate(scope = document) {
+  for (const e of scope.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
+  for (const name of ['placeholder', 'aria-label', 'alt'])
+    for (const e of scope.querySelectorAll(`[data-i18n-${name}]`)) e.setAttribute(name, t(e.getAttribute(`data-i18n-${name}`)));
+}
+
+// A prefilled report the user reviews and sends. No names, addresses or messages: issues are public.
+function platform() {
+  const agent = navigator.userAgent;
+  return /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows'
+    : /Mac OS|iPhone|iPad/.test(agent) ? 'Apple' : /Linux/.test(agent) ? 'Linux' : 'unknown';
+}
+const bugLink = (kind = '') => `${APP.repository}/issues/new?labels=bug&body=` + encodeURIComponent(
+  `Version: ${APP.version}\nSystem: ${platform()}\n${kind ? `Error: ${kind}\n` : ''}\nSteps to reproduce:\n`);
+
+// ---- updates: GitHub's list of releases. Nothing is downloaded, only linked to. ----
+// "0.0.2-nightly.1" sorts below "0.0.2", and 0.0.10 above 0.0.9.
+function rank(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-[a-z]+\.(\d+))?$/.exec(version);
+  return m && [m[1], m[2], m[3], m[4] === undefined ? 1 : 0, m[4] || 0].map(Number);
+}
+function newer(a, b) {
+  const x = rank(a), y = rank(b);
+  if (!x || !y) return false;
+  const at = x.findIndex((part, i) => part !== y[i]);
+  return at >= 0 && x[at] > y[at];
+}
+async function releases() {
+  const response = await fetch(APP.repository.replace('github.com', 'api.github.com/repos') + '/releases?per_page=30');
+  if (!response.ok) throw new Error(`GitHub ${response.status}`);
+  const list = (await response.json()).filter(r => !r.draft).map(r => ({
+    tag: r.tag_name, date: (r.published_at || '').slice(0, 10), notes: r.body || '', url: r.html_url, pre: r.prerelease }));
+  localStorage.setItem('releases', JSON.stringify(list));
+  return list;
+}
+// The newest release above this version, or null. Nightly builds are offered only to nightly builds.
+function newest(list) {
+  return list.filter(r => (APP.version.includes('-') || !r.pre) && newer(r.tag, APP.version))
+    .sort((a, b) => newer(a.tag, b.tag) ? -1 : 1)[0] || null;
+}
+// Off unless the user turned it on. Silent when it fails; `show` gets the release if there is one.
+async function dailyUpdate(show) {
+  if (pref('updates') !== 'on' || !rank(APP.version)) return;
+  let list;
+  if (Date.now() - Number(pref('checked')) > 864e5) {
+    localStorage.setItem('checked', Date.now());
+    list = await releases().catch(() => null);
+  }
+  const found = newest(list || JSON.parse(pref('releases') || '[]'));
+  if (found) show(found);
+}
+
+// ---- last resort: a crash shows a card, not a dead page ----
+function crashed(error) {
+  console.error(error);
+  if (!document.body || document.getElementById('crash')) return;
+  const make = (tag, text, properties) => Object.assign(document.createElement(tag), { textContent: text, ...properties });
+  const box = make('div', '', { id: 'crash', className: 'card' });
+  box.setAttribute('role', 'alert');
+  box.append(make('b', t('crash.title')), make('span', t('crash.body')),
+    make('button', t('reload'), { className: 'primary', onclick: () => location.reload() }),
+    make('a', t('report'), { href: bugLink(error?.name || 'Error'), target: '_blank', rel: 'noopener' }));
+  document.body.append(box);
+}
+addEventListener('error', event => event.error && crashed(event.error));
+addEventListener('unhandledrejection', event => crashed(event.reason));
