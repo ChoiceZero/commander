@@ -95,7 +95,7 @@ Both guest apps can connect automatically and remember the host's certificate th
 
 ### Controls
 
-A touch screen on the guest works as a touch screen on the host: up to ten fingers, so pinch, rotate and the desktop's own gestures work. Long-press and edge gestures do whatever the host does with a real touch screen. Open the keyboard from **Menu**.
+A touch screen on the guest works as a touch screen on the host: up to ten fingers, so pinch, rotate and the desktop's own gestures work. Long-press and edge gestures do whatever the host does with a real touch screen. Open the on-screen keyboard with the keyboard button next to **Menu** (Android, iPhone and iPad), or from **Menu**.
 
 With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the pointer instead:
 
@@ -106,7 +106,7 @@ With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the p
 | hold, then lift | right click |
 | hold, then drag | drag (move a window) |
 | two fingers | scroll |
-| two-finger tap, or **Keyboard** | on-screen keyboard |
+| two-finger tap, the keyboard button, or **Menu**, **Keyboard** | on-screen keyboard |
 | real mouse, pen, keyboard | the same, pen as a pointer |
 | Alt+Shift | stop or resume control |
 

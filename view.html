@@ -24,8 +24,11 @@
   #stage { position: fixed; inset: 0; display: none; background: #000; }
   #video { position: absolute; max-width: none; }
   #pad { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  #toggle { position: fixed; top: .5rem; right: .5rem; display: none; opacity: .5; box-shadow: 0 2px 8px #0006; }
-  #toggle:hover, #toggle:focus-visible, #toggle[aria-expanded=true] { opacity: 1; }
+  #tools { position: fixed; top: .5rem; right: .5rem; display: none; }
+  #tools button { opacity: .5; box-shadow: 0 2px 8px #0006; }
+  #tools button:hover, #tools button:focus-visible, #tools button[aria-expanded=true] { opacity: 1; }
+  #type { width: 2.75rem; padding: 0; margin-right: .5rem; }
+  #type svg { display: block; margin: auto; }
   #menu { position: fixed; top: 4rem; right: .5rem; width: 18rem; max-height: calc(100% - 4.5rem); overflow: auto;
           display: grid; gap: .15rem; padding: .5rem; background: var(--card); border-radius: var(--radius);
           box-shadow: 0 12px 32px #0008; }
@@ -34,7 +37,8 @@
   #menu small { padding: .5rem .75rem; color: var(--muted); border-top: 1px solid var(--outline); }
   #typing { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
   .live main { display: none; }
-  .live #stage, .live #toggle { display: block; }
+  .live #stage { display: block; }
+  .live #tools { display: flex; }
   body:not(.live) #menu { display: none; }
 </style>
 <main>
@@ -53,7 +57,10 @@
 </form>
 </main>
 <div id="stage"><video id="video" autoplay muted playsinline></video><div id="pad"></div></div>
-<button id="toggle" aria-expanded="false" aria-controls="menu" data-i18n="guest.menu"></button>
+<div id="tools">
+  <button id="type" data-i18n-aria-label="keyboard" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h.01M10.2 9.5h.01M13.8 9.5h.01M17.5 9.5h.01M6.5 12.5h.01M10.2 12.5h.01M13.8 12.5h.01M17.5 12.5h.01M9 15.5h6"/></svg></button>
+  <button id="toggle" aria-expanded="false" aria-controls="menu" data-i18n="guest.menu"></button>
+</div>
 <div id="menu" hidden>
   <button id="keyboard" class="ghost" data-i18n="keyboard"></button>
   <button id="sound" class="ghost"></button>
@@ -82,6 +89,9 @@ let pc = null, channel = null, moves = null, sequence = 0;
 let key = null, state = null, attempt = 0;
 // shortcut: the pairing is stored per address, so a host with a new IP asks to pair again
 let token = localStorage.getItem('token');
+// An iPad says it is a Mac, but no Mac has a touch screen.
+const mobile = /Android|iPhone|iPad/.test(navigator.userAgent)
+  || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const secure = location.protocol === 'https:';  // the host only accepts typing over HTTPS
 const prefs = { touch: 'screen', fps: '60', mbps: '20', scale: '1', codec: '', pointer: true, pen: true,
                 keys: true, muted: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
@@ -182,6 +192,7 @@ function hint() {
   $('hint').textContent = secure
     ? (prefs.touch === 'screen' ? '' : t('guest.hint.tap') + ' ') + t('guest.hint.toggle')
     : t('guest.hint.plain');
+  $('type').hidden = !mobile || !prefs.keys;
 }
 hint();
 function keyboard() {
@@ -189,6 +200,11 @@ function keyboard() {
   document.activeElement === typing ? typing.blur() : typing.focus();
 }
 $('keyboard').onclick = () => { menu(false); typing.focus(); };
+$('type').onclick = () => {
+  menu(!secure);
+  if (secure) typing.focus();
+  else $('hint').scrollIntoView();  // says what typing needs
+};
 
 // ---- keyboard ----
 const down = new Set();
