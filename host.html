@@ -60,6 +60,7 @@
       <p class="field"><span class="muted" data-i18n="pin"></span><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost" data-i18n="host.newPin">New PIN</button></span></p>
       <p id="encryption" class="muted"></p>
       <p id="input" class="muted"></p>
+      <p id="allow" hidden><button data-admin="input" data-i18n="host.allowInput"></button></p>
     </div>
   </div>
   <h2 data-i18n="host.screen">Screen</h2>
@@ -78,6 +79,7 @@
   <h2 data-i18n="host.devices">Devices</h2>
   <div class="card">
     <p class="field"><label for="open" data-i18n="host.open"></label><input type="checkbox" id="open" checked></p>
+    <p class="field"><span><label for="cable" data-i18n="host.cable"></label><br><small id="cablestate" class="muted"></small></span><input type="checkbox" id="cable"></p>
     <p class="field" id="wall"><label for="which" class="muted" data-i18n="host.wall"></label><span class="row">
       <select id="which"><option>1</option><option>2</option><option>3</option><option>4</option></select>
       <input type="number" id="columns" min="1" max="8" value="2" data-i18n-aria-label="host.columns"> ×
@@ -93,7 +95,8 @@
       <button data-admin="settings" data-i18n="host.displaySettings"></button>
       <button data-admin="hotspot" data-i18n="host.hotspot"></button>
       <span id="arrange" class="row"><button data-mode="extend" data-i18n="host.extend"></button><button data-mode="clone" data-i18n="host.duplicate"></button></span>
-      <span id="virtual" class="row"><input id="size" value="1920x1080" data-i18n-aria-label="host.monitorSize">
+      <button id="driver" data-i18n="host.driver" hidden></button>
+      <span id="virtual" class="row" hidden><input id="size" value="1920x1080" data-i18n-aria-label="host.monitorSize">
         <button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span>
       <button data-admin="quit" class="ghost danger" style="margin-left: auto" data-i18n="host.stopServer">Stop server</button>
     </p>
@@ -139,7 +142,7 @@ function showAddresses(found) {
 $('address').onchange = showCode;
 showAddresses(config.addresses);
 $('input').textContent = t(config.input);
-$('virtual').hidden = !config.virtual;
+$('allow').hidden = !config.allow;
 $('arrange').hidden = !config.windows;
 $('encryption').textContent = t(config.fingerprint ? 'host.encrypted' : 'host.unencrypted') + ' ';
 if (config.fingerprint) {
@@ -160,6 +163,7 @@ async function admin(data) {
 
 const peers = new Map();  // device id -> { pc, channel, epoch, offer, answered, release }
 const own = new Map();    // device id or "wall2" -> a screen shared only with that device or wall
+const canExtend = () => !!config.virtual && config.virtual !== 'driver';
 const sizes = new Map();  // device id -> "WIDTHxHEIGHT" of its screen
 let stream = null, devices = [], details = null;
 const source = id => own.get(id) || own.get('wall' + settings(id).wall) || stream;
@@ -371,7 +375,7 @@ function deviceSettings(device) {
     element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
       onclick: () => shareWith(id) }),
     ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
-    ...(config.virtual && sizes.has(id) ? [element('button', {
+    ...(canExtend() && sizes.has(id) ? [element('button', {
       textContent: t('dev.addMonitor', { size: sizes.get(id) }),
       onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : []),
     ...permissions(id),
@@ -388,7 +392,7 @@ function deviceSettings(device) {
 
 function render() {
   const next = JSON.stringify([devices.map(d => [d.id, d.name, d.state, d.paired, d.ip, own.has(d.id), sizes.get(d.id)]),
-    details?.screens.length, own.has('wall' + $('which').value), $('which').value]);
+    details?.screens.length, own.has('wall' + $('which').value), $('which').value, config.virtual]);
   if (next === shown) return;  // rebuilding would take keyboard focus away
   shown = next;
   $('empty').hidden = devices.length > 0;
@@ -432,8 +436,8 @@ async function watch() {
         stop();
         return say(t('host.restarted'));
       }
-      let pin, stopping, addresses, open;
-      ({ version, devices, pin, stopping, addresses, open } = await response.json());
+      let pin, stopping, addresses, open, cable;
+      ({ version, devices, pin, stopping, addresses, open, cable, virtual: config.virtual } = await response.json());
       if (stopping) {
         stop();
         say(t('host.stopped'));
@@ -441,6 +445,9 @@ async function watch() {
       }
       $('pin').textContent = pin;
       $('open').checked = open;
+      $('cablestate').textContent = cable ? t(cable) : t('host.cableHint');
+      $('virtual').hidden = !canExtend();
+      $('driver').hidden = config.virtual !== 'driver';
       showAddresses(addresses);
       render();
       reconcile();
@@ -541,6 +548,18 @@ $('list').onclick = async () => {
 
 $('newpin').onclick = () => admin({ action: 'newpin' });
 $('open').onchange = () => admin({ action: 'open', on: $('open').checked });
+$('cable').checked = pref('cable') === 'on';
+$('cable').onchange = () => {
+  localStorage.setItem('cable', $('cable').checked ? 'on' : 'off');
+  admin({ action: 'cable', on: $('cable').checked });
+};
+if ($('cable').checked) $('cable').onchange();
+$('driver').onclick = async () => {
+  $('driver').disabled = true;
+  say(t('host.driverWait'));
+  if (await admin({ action: 'driver' })) say(t('host.driverNext'));
+  $('driver').disabled = false;
+};
 for (const button of document.querySelectorAll('[data-mode]'))
   button.onclick = () => admin({ action: 'arrange', mode: button.dataset.mode });
 // A video wall: its connected devices, in the order of the list, fill the rows from the top left.
@@ -564,7 +583,11 @@ $('wallshare').onclick = () => shareWith('wall' + $('which').value);
 $('wallmain').onclick = () => unshare('wall' + $('which').value);
 $('monitor').onclick = () => admin({ action: 'monitor', size: $('size').value });
 for (const button of document.querySelectorAll('[data-admin]'))
-  button.onclick = () => admin({ action: button.dataset.admin });
+  button.onclick = async () => {
+    if (!await admin({ action: button.dataset.admin }) || button.dataset.admin !== 'input') return;
+    $('allow').hidden = true;
+    $('input').textContent = t('input.on');
+  };
 
 watch();
 </script>

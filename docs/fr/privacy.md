@@ -3,7 +3,7 @@
 Commander n’a ni compte, ni publicité, ni télémétrie. Les développeurs ne reçoivent rien de l’application.
 
 ## Ce qui circule sur votre réseau
-L’image, le son, les touchers et la saisie vont directement entre votre ordinateur et vos appareils. Aucun serveur relais ni de connexion n’est utilisé.
+L’image, le son, les touchers et la saisie vont directement entre votre ordinateur et vos appareils. Aucun serveur extérieur à votre ordinateur n’est utilisé.
 
 Quand un appareil cherche des hôtes, l’ordinateur répond avec son nom, son port et l’usage ou non du chiffrement. L’ordinateur voit le nom et l’adresse réseau de l’appareil.
 
@@ -17,6 +17,7 @@ Sans chiffrement (`--encrypt`), le PIN et le jeton d’appairage traversent le r
 ## Connexions à internet
 Elles n’ont lieu que si vous les demandez :
 - La **recherche de mises à jour** (désactivée tant que vous ne l’activez pas ou n’appuyez pas sur le bouton) et la page **Nouveautés** demandent à GitHub la liste des versions. GitHub voit votre adresse réseau.
+- **Configurer les écrans virtuels** (Windows) télécharge depuis GitHub le programme d’installation de Virtual Display Driver. GitHub voit votre adresse réseau.
 - **Signaler un bug** ouvre un ticket GitHub prérempli avec la version, le type de système et le type d’erreur. Rien n’est envoyé tant que vous ne le validez pas.
 - Les liens vers le dépôt, les développeurs et les pages de soutien ouvrent ces sites.
 

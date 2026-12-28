@@ -4,6 +4,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Commander</title>
 <link rel="icon" href="/icon.svg">
+<!-- On an iPhone, "Add to Home Screen" makes it an app without Safari's bars. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Commander">
+<link rel="apple-touch-icon" href="/icon.png">
 <link rel="stylesheet" href="/theme.css">
 <script src="/common.js"></script>
 <style>
@@ -93,6 +97,9 @@ translate();
 // The Android apps have their own help and settings, and pass their name for this device.
 const inApp = query.get('app') === 'android';
 for (const id of ['about', 'assist']) $(id).hidden = inApp;
+if (query.get('app') === 'ios') $('assist').hidden = true;  // it has no second window to open Help in
+// The iPhone app covers the whole screen while there is a picture.
+const tellApp = live => window.webkit?.messageHandlers?.commander?.postMessage(live);
 const video = $('video'), pad = $('pad'), typing = $('typing');
 let pc = null, channel = null, moves = null, sequence = 0;
 let key = null, state = null, attempt = 0;
@@ -473,6 +480,7 @@ function dropVideo() {
   typing.blur();
   menu(false);
   document.body.classList.remove('live');
+  tellApp(false);
 }
 
 // states: null (not paired), pending, connected, disconnected
@@ -494,9 +502,10 @@ function unpaired(text) {
   show(null, text);
 }
 
-async function answer({ sdp, offer }) {
+async function answer({ sdp, offer, relay }) {
   dropVideo();
-  const peer = pc = new RTCPeerConnection();
+  // On a USB cable the video goes through the cable too, not over Wi-Fi.
+  const peer = pc = new RTCPeerConnection(relay ? { iceServers: [relay], iceTransportPolicy: 'relay' } : {});
   peer.ontrack = ({ streams, receiver }) => {
     if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
     // Tracks arrive in separate streams (no lip-sync delay); one element plays both.
@@ -518,6 +527,7 @@ async function answer({ sdp, offer }) {
     if (pc !== peer) return;
     if (peer.connectionState === 'connected') {
       document.body.classList.add('live');
+      tellApp(true);
       layout();
       sound(prefs.muted);
       keepAwake();

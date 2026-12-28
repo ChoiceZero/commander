@@ -42,7 +42,7 @@ The host app opens in its own window. Click **Share a screen** and pick a screen
 | Option | Effect |
 |-|-|
 | `--encrypt` | HTTPS for guests. Required for typing from a guest. Needs the `openssl` program (on Windows it comes with Git). |
-| `--extend 1920x1080` | adds a virtual monitor (KDE only), repeat for more |
+| `--extend 1920x1080` | adds a virtual monitor (see [Extend instead of mirror](#extend-instead-of-mirror)), repeat for more |
 | `--port 8080` | guest port |
 | `--close-delay 35` | seconds a guest that stopped responding is kept, `-1` for ever |
 | `--autostart on` / `off` | start at login with the other options given. Sharing a screen still needs a click. The server window has the same as a switch, **Start with this computer**. |
@@ -62,7 +62,9 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 | Touch lands on | the monitor you shared; click **List screens** first |
 | Display settings | your system's dialog for extend, duplicate, arrangement and primary display |
 | Extend / Duplicate | switches between the two, like Win+P (Windows only) |
-| Add virtual monitor | a new monitor to extend onto (KDE only) |
+| Add virtual monitor | a new monitor to extend onto (Windows, KDE, GNOME, Sway, Hyprland). On Windows it first reads **Set up virtual monitors** |
+| USB cable (Android) | connects a phone through the cable by itself, see [USB cable](#usb-cable) |
+| Allow remote control | Linux only, once: see [Remote control on Linux](#remote-control-on-linux) |
 | Let devices connect | off: nobody new gets in, not even paired devices; those already connected stay. On again when the server restarts |
 | Wi-Fi hotspot | your system's dialog, for when there is no shared network |
 | Video wall | splits the picture over the connected devices, in columns × rows. Up to four walls, each with its own devices and, if you like, its own screen |
@@ -83,7 +85,8 @@ Pick a found host, or type the guest address shown in the host app. The first ti
 
 - **Android:** install `android/commander-guest.apk` (see below). Android asks you to allow installing from this source. Keep Android System WebView up to date: with a very old one (version 83 on Android 11) the app connects but shows no picture.
 - **Windows, Linux and macOS:** download the guest app (above), or run `python3 guest.py`, which needs this folder and Tk (Debian/Ubuntu: `python3-tk`). Both need Chrome, Chromium or Edge.
-- **Anything else, including iOS:** open `http://<guest address>` in a browser. With `--encrypt` the browser warns about the host's own certificate; compare its fingerprint with the host app before accepting.
+- **iPhone and iPad:** open the address in Safari as below; **Share → Add to Home Screen** gives it an icon and full screen. There is also a native app, which you [build yourself](#build-the-iphone-app).
+- **Anything else:** open `http://<guest address>` in a browser. With `--encrypt` the browser warns about the host's own certificate; compare its fingerprint with the host app before accepting.
 
 | Pairing | Connected | Menu |
 |-|-|-|
@@ -120,14 +123,18 @@ With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the p
 
 ### Lowest latency
 
-- Connect by USB tethering, or 5 GHz Wi-Fi close to the router.
+- Connect by USB cable, or 5 GHz Wi-Fi close to the router.
 - Run the host with `--encrypt`: browsers only deliver input immediately over HTTPS, otherwise once per screen refresh.
 - The Android app keeps the Wi-Fi radio out of power saving while connected (Android 10+).
 - On slow devices lower **Resolution**, keep **Encoding** automatic.
 
 ### USB cable
 
-Turn on **USB tethering** on the phone (or Personal Hotspot with a cable on iPhone). The host gets a new address, which the host app shows by itself, and discovery finds it.
+**Android, directly.** Turn on **USB debugging** in the phone's developer options and **USB cable (Android)** in the host app, then plug the phone in and allow the computer on it. The Commander app opens and connects by itself; without the app, the phone's browser does. The computer needs `adb` (Debian/Ubuntu: `sudo apt install adb`, otherwise Google's [platform tools](https://developer.android.com/tools/releases/platform-tools)).
+
+Picture and touch go through the cable, but the browsers involved refuse to start a connection when they see no network at all. So the phone needs Wi-Fi or mobile data on, and the computer some network, not necessarily the same one. A phone with USB debugging on obeys the computers you allowed on it, so turn that off when you no longer need it.
+
+**With no network at all, and on iPhone.** Turn on **USB tethering** on the phone, or Personal Hotspot with a cable on iPhone. The host gets a new address, which the host app shows by itself, and discovery finds it.
 
 A guest pairs with an address, so a new address means pairing again. To pair once for Wi-Fi, cable and hotspot, run the host with `--encrypt` and use the address ending in `.local`, which is also in the list under the QR code. The host only offers it if the system announces its name (Linux needs Avahi), and older devices may not find it.
 
@@ -152,24 +159,34 @@ ANDROID_HOME=~/Android/Sdk ./gradlew assembleRelease   # needs a JDK 17 or newer
 
 The APK is `build/outputs/apk/release/commander-guest-m3-release.apk`. The first build downloads Gradle, the libraries and SDK platform 36, and it signs with the classic app's key, so build that one once first (without the key the APK is unsigned).
 
+### Build the iPhone app
+
+`ios/` is a small native guest for iPhone and iPad (iOS 16 or newer) with a QR scanner. **It has not been compiled or run yet:** it was written without a Mac. It needs a Mac with Xcode and Python 3.
+
+```sh
+./ios/build.sh             # Commander.ipa, unsigned
+./ios/build.sh simulator   # ios/build/Commander.app
+```
+
+Apple only installs signed apps: sign the `.ipa` with your own Apple ID. A free one works for seven days at a time.
+
 ## Extend instead of mirror
 
 Sharing an existing screen mirrors it. To extend, add a virtual monitor and share that one.
 
-- **KDE Plasma (Wayland):** install `krfb`, then use `--extend` or **Add virtual monitor**.
-- **Windows:** install [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), then arrange the new screen in Display settings.
-- **Sway:** `swaymsg create_output`
-- **Hyprland:** `hyprctl output create headless`
+Use **Add virtual monitor** in the host app, or `--extend`. The monitor goes away when the server stops.
+
+- **KDE Plasma (Wayland):** install `krfb` first.
+- **GNOME (Wayland):** uses the system's own Python and GStreamer. If it fails on Debian or Ubuntu: `sudo apt install python3-gi gstreamer1.0-pipewire`.
+- **Sway and Hyprland:** nothing to install.
+- **Windows:** the first time, click **Set up virtual monitors**. It downloads the setup program of [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), checks that it is the expected file, and opens it. Install the driver there. On ARM computers it opens the download page instead.
+- **Elsewhere:** add a monitor with your system or a virtual display program.
 
 ## Remote control on Linux
 
-Linux only lets root create input devices. To allow your user until the next reboot:
+Linux only lets root create input devices. Click **Allow remote control** in the host app and enter the administrator password, once. Without it, Commander is view only.
 
-```sh
-sudo setfacl -m u:$USER:rw /dev/uinput
-```
-
-This lets any program running as you fake mouse and keyboard input. Then stop and start the server. Without it, Commander is view only.
+The button adds a rule, `/etc/udev/rules.d/60-commander-uinput.rules`, that gives whoever is logged in at the computer access to `/dev/uinput`. **Any program running as you can then fake mouse and keyboard input.** To undo it, delete that file and restart. To allow it only until the next restart instead, run `sudo setfacl -m u:$USER:rw /dev/uinput`, then stop and start the server.
 
 ## Compared with Spacedesk
 
@@ -177,13 +194,13 @@ Not matched:
 
 | Spacedesk | Commander |
 |-|-|
-| its own display driver on Windows and macOS | virtual monitors come from KDE or third-party tools |
+| its own display driver on Windows and macOS | virtual monitors come from the Linux desktop, or on Windows from a separate driver that the host app fetches; none on macOS |
 | a new display appears by itself at the viewer's size and orientation | you add the monitor and pick it in the share dialog |
 | macOS host | view only, untested |
-| native iOS app | browser |
+| native iOS app | browser, or an app you build and sign yourself, not yet tried |
 | touch lands on the right monitor by itself | with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
 | chooses hardware or software encoding | the browser decides; you choose the format |
-| direct USB cable connection, which starts by itself | USB tethering, which you turn on at the phone |
+| direct USB cable connection, which starts by itself | the same on Android with USB debugging and `adb`; USB tethering on iPhone |
 | app store releases (Google, Apple, Microsoft, Amazon) | you build or sideload |
 
 ## Security
@@ -199,7 +216,7 @@ Paired devices are stored in `~/.commander/devices.json`.
 
 ## Privacy
 
-No account, analytics or ads. The screen goes from your computer to your device over your network. The only request to the internet is the update check, which you start yourself or switch on. Details: [PRIVACY.md](PRIVACY.md).
+No account, analytics or ads. The screen goes from your computer to your device over your network. The only requests to the internet are the update check and, on Windows, the download of the virtual monitor driver. Neither happens unless you ask for it or switch it on. Details: [PRIVACY.md](PRIVACY.md).
 
 **Settings** in each app exports, imports and clears what it saved. Exports never contain pairings, PINs or certificates.
 

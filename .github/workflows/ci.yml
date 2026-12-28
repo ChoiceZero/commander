@@ -72,3 +72,26 @@ jobs:
       - name: Lint, test and build the Material 3 app
         working-directory: android-modern
         run: ./gradlew --no-daemon lintRelease testDebugUnitTest assembleRelease
+
+  # shortcut: may fail without stopping a release, because this app was written without a Mac.
+  # Once it has passed and run on a real iPhone, remove continue-on-error and add it to build-release.yml.
+  ios:
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build for iPhone
+        run: ./ios/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Commander-unsigned-ipa
+          path: ios/Commander.ipa
+      - name: Start it in the simulator
+        run: |
+          ./ios/build.sh simulator
+          phone=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" ios/build/Commander.app
+          xcrun simctl launch "$phone" dev.commander.guest
+          sleep 5
+          xcrun simctl spawn "$phone" launchctl list | grep dev.commander.guest

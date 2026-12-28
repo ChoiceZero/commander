@@ -3,6 +3,8 @@
 
 The server serves them as it runs. The Android builds call this to put the pages and the strings in the APKs:
   python3 bundle.py --out DIR [--version 1.2.3] [--notices FILE]
+The iPhone app gets its pages from the host, so it only needs the strings:
+  python3 bundle.py --ios DIR
 """
 import argparse
 import base64
@@ -72,12 +74,25 @@ def android_strings(folder):
                                             + "\n".join(lines) + "\n</resources>\n", encoding="utf-8")
 
 
+def ios_strings(folder):
+    """*.lproj/Localizable.strings from the same keys as the Android app's."""
+    for lang, table in strings().items():
+        path = folder / f"{lang}.lproj" / "Localizable.strings"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"{json.dumps(key.split('.', 1)[1])} = {json.dumps(value, ensure_ascii=False)};\n"
+                                for key, value in table.items() if key.startswith("android.")), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, required=True, help="gets assets/pages.html and res/values*/")
+    where = parser.add_mutually_exclusive_group(required=True)
+    where.add_argument("--out", type=Path, help="gets assets/pages.html and res/values*/")
+    where.add_argument("--ios", type=Path, help="gets *.lproj/Localizable.strings")
     parser.add_argument("--version")
     parser.add_argument("--notices", type=Path, help="third-party licenses to show")
     args = parser.parse_args()
+    if args.ios:
+        return ios_strings(args.ios)
     notices = args.notices.read_text(encoding="utf-8") if args.notices else ""
     (args.out / "assets").mkdir(parents=True, exist_ok=True)
     (args.out / "assets" / "pages.html").write_text(page(app(args.version), notices), encoding="utf-8")

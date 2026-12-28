@@ -5,15 +5,15 @@
 4. Cliquez sur **Accepter**. Le téléphone affiche votre écran.
 
 ## Contrôler l’ordinateur au toucher
-1. Utilisez un ordinateur sous Windows ou Linux : un Mac ne fait qu’afficher son écran. Sous Linux, autorisez d’abord `/dev/uinput` comme l’explique l’Aide.
+1. Utilisez un ordinateur sous Windows ou Linux : un Mac ne fait qu’afficher son écran. Sous Linux, cliquez d’abord sur **Autoriser le contrôle à distance** dans l’application hôte. L’Aide explique ce que cela permet.
 2. Laissez **Chiffré** activé dans la fenêtre de contrôle du serveur pour pouvoir saisir du texte.
 3. Connectez le téléphone ou la tablette comme ci-dessus.
 4. Dans **Menu**, réglez **Tactile** sur **écran tactile**.
 5. Touchez et pincez l’image. L’ordinateur réagit comme à un écran tactile.
 6. Ouvrez **Menu**, puis **Clavier**, et tapez. Le texte apparaît sur l’ordinateur.
 
-## Obtenir un véritable écran supplémentaire sous KDE
-1. Installez `krfb`.
+## Obtenir un véritable écran supplémentaire
+1. Sous KDE, installez `krfb`. Sous Windows, cliquez sur **Configurer les écrans virtuels** dans l’application hôte et installez le pilote.
 2. Dans l’application hôte, cliquez sur **Ajouter un écran virtuel**. Le système gagne un nouvel écran.
 3. Placez-le dans **Paramètres d’affichage**.
 4. Cliquez sur **Partager un écran** et choisissez le nouvel écran. Glissez-y une fenêtre : elle apparaît sur votre appareil.

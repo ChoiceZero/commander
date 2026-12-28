@@ -3,7 +3,7 @@
 Commander hat keine Konten, keine Werbung und keine Telemetrie. Die Entwickler erhalten nichts von der App.
 
 ## Was durch dein Netzwerk läuft
-Bild, Ton, Berührungen und Eingaben gehen direkt zwischen Computer und Geräten. Es wird kein Vermittlungs- oder Verbindungsserver genutzt.
+Bild, Ton, Berührungen und Eingaben gehen direkt zwischen Computer und Geräten. Es wird kein Server außerhalb deines Computers genutzt.
 
 Sucht ein Gerät nach Hosts, antwortet der Computer mit Name, Port und Angabe zur Verschlüsselung. Der Computer sieht Name und Netzwerkadresse des Geräts.
 
@@ -17,6 +17,7 @@ Ohne Verschlüsselung (`--encrypt`) laufen PIN und Kopplungsschlüssel unverschl
 ## Verbindungen ins Internet
 Sie geschehen nur, wenn du sie anforderst:
 - Die **Update-Prüfung** (aus, bis du sie einschaltest oder den Knopf drückst) und die Seite **Änderungen** fragen GitHub nach der Liste der Veröffentlichungen. GitHub sieht deine Netzwerkadresse.
+- **Virtuelle Monitore einrichten** (Windows) lädt das Setup-Programm von Virtual Display Driver von GitHub. GitHub sieht deine Netzwerkadresse.
 - **Fehler melden** öffnet ein vorausgefülltes GitHub-Issue mit Version, Art des Systems und Art des Fehlers. Nichts wird gesendet, bevor du es abschickst.
 - Links zu Repository, Entwicklern und Unterstützungsseiten öffnen diese Seiten.
 

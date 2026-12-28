@@ -15,17 +15,24 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 **Menu** also has: **Turn to fill the screen**, for a wide picture on an upright phone. **Keys to stop control**, to choose the keys. **Mouse works as**, to send a real mouse as a finger. **Pen**, where **pen with pressure** sends pressure and tilt to drawing programs.
 
 ## The device cannot connect
-- Both devices must be on the same network. A USB cable works with USB tethering.
+- Both devices must be on the same network. On a cable instead, see **Use a USB cable**.
 - No shared network: click **Wi-Fi hotspot** in the host app, turn the hotspot on and connect the device to it.
 - With **Encrypted**, pair with the address ending in `.local`: it stays the same on Wi-Fi, cable and hotspot, so you pair once. Some older devices cannot find such names.
 - Allow TCP port 8080 and UDP port 47811 through the computer's firewall.
 - After several wrong PINs, press **New PIN** in the host app.
 - **Let devices connect** is off in the host app: no device can connect until it is on again.
 
+## Use a USB cable
+- **Android:** turn on **USB debugging** in the phone's developer options. In the host app turn on **USB cable (Android)**, plug in the phone and allow this computer on it. The Commander app opens by itself, or the browser if the app is not installed.
+- The computer needs `adb`: `sudo apt install adb` on Debian and Ubuntu, elsewhere Google's Android platform tools.
+- Keep Wi-Fi or mobile data on at the phone and the computer on some network. They need not be on the same one, and the picture still goes through the cable. With no network at all, use USB tethering.
+- A phone with USB debugging on obeys the computers you allowed. Turn it off when you no longer need it.
+- **iPhone and iPad:** turn on **Personal Hotspot** and plug in the cable.
+
 ## Touch, mouse or typing does nothing
 - Check **Allow mouse and touch** and **Allow typing** for the device in the host app.
 - Typing needs **Encrypted** (`--encrypt`).
-- On Linux, input needs access to `/dev/uinput`. Until the next restart: `sudo setfacl -m u:$USER:rw /dev/uinput`. This lets any program you run fake input. Then stop and start the server.
+- On Linux, click **Allow remote control** in the host app and enter the administrator password. Once is enough. From then on any program you run can fake input. To undo it, delete `/etc/udev/rules.d/60-commander-uinput.rules` and restart.
 - On Wayland with several monitors, set which monitor the touch screen covers in the system's display settings, or choose **mouse**.
 
 ## Picture is slow or blurry
@@ -35,7 +42,11 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 - **Frame rate** goes up to 120, as far as the browser and both screens manage it. The host app can set a highest frame rate and quality for each device.
 
 ## Extend instead of mirror
-On KDE, click **Add virtual monitor** in the host app, then share that monitor. Elsewhere, add one with your system or a virtual display driver.
+Click **Add virtual monitor** in the host app, then share that monitor.
+- **KDE:** install `krfb` first.
+- **GNOME, Sway and Hyprland:** nothing to install on most systems.
+- **Windows:** the first time, click **Set up virtual monitors**. It downloads the Virtual Display Driver project's setup program from GitHub and opens it. Install the driver there, then go back to the host app.
+- **Mac and other desktops:** add a monitor with your system or a virtual display program.
 
 ## Where your data is
 The computer keeps paired devices and settings in the `.commander` folder of your home folder. Each browser or app keeps its own pairing. **Settings** can delete them, and export and import the settings. Pairings are never exported.

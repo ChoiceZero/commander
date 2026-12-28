@@ -5,15 +5,15 @@
 4. Pulsa **Aceptar**. El móvil muestra tu pantalla.
 
 ## Controlar el ordenador tocando
-1. Usa un ordenador con Windows o Linux: un Mac solo muestra su pantalla. En Linux, permite antes `/dev/uinput` como explica la Ayuda.
+1. Usa un ordenador con Windows o Linux: un Mac solo muestra su pantalla. En Linux, pulsa antes **Permitir el control remoto** en la aplicación anfitriona. La Ayuda explica qué permite.
 2. Deja **Cifrado** activado en la ventana de control del servidor para poder escribir.
 3. Conecta el móvil o la tableta como arriba.
 4. En **Menú**, pon **Tacto** en **pantalla táctil**.
 5. Toca y pellizca sobre la imagen. El ordenador responde como a una pantalla táctil.
 6. Abre **Menú**, luego **Teclado**, y escribe. El texto aparece en el ordenador.
 
-## Tener un monitor extra real en KDE
-1. Instala `krfb`.
+## Tener un monitor extra real
+1. En KDE, instala `krfb`. En Windows, pulsa **Configurar monitores virtuales** en la aplicación anfitriona e instala el controlador.
 2. En la aplicación anfitriona, pulsa **Añadir monitor virtual**. El sistema gana una pantalla nueva.
 3. Colócala en **Ajustes de pantalla**.
 4. Pulsa **Compartir pantalla** y elige el monitor nuevo. Arrastra una ventana hasta él y aparecerá en tu dispositivo.

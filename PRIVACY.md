@@ -3,7 +3,7 @@
 Commander has no accounts, no ads and no telemetry. The developers receive nothing from it.
 
 ## What travels on your network
-The picture, sound, touches and typing go directly between your computer and your devices. No relay or connection server is used.
+The picture, sound, touches and typing go directly between your computer and your devices. No server outside your computer is used.
 
 When a device searches for hosts, the computer answers with its name, port and whether it uses encryption. The computer sees the device's name and network address.
 
@@ -17,6 +17,7 @@ Without encryption (`--encrypt`), the PIN and the pairing token cross your netwo
 ## Connections to the internet
 These happen only if you ask for them:
 - **Update check** (off unless you turn it on, or press the button) and the **Changelog** page ask GitHub for the list of releases. GitHub sees your network address.
+- **Set up virtual monitors** (Windows) downloads the Virtual Display Driver setup program from GitHub. GitHub sees your network address.
 - **Report a bug** opens a prefilled GitHub issue with the version, the kind of system and the kind of error. Nothing is sent until you submit it.
 - Links to the repository, developers and support pages open those sites.
 

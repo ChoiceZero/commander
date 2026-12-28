@@ -17,13 +17,17 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from inputs import apply_input, open_input
+from inputs import allow_input, apply_input, open_input
 import bundle
+import cable
+import monitors
 import qr
+import relay
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path.home() / ".commander"
@@ -80,6 +84,10 @@ class Server(ThreadingHTTPServer):
         self.close_delay = close_delay
         self.monitors, self.audio_module = [], None
         self.backend, self.input_status, self.lan_ip = backend, input_status, lan_ip
+        # A phone keeps its pairing per address, so each computer gets a port of its own on the phone.
+        phone_port = 20000 + zlib.crc32((self.fingerprint or socket.gethostname()).encode()) % 40000
+        self.cable = cable.Cable(self.server_address[1], phone_port, "https" if tls else "http", self.cable_changed)
+        self.passes = relay.Passes()
         self.new_pin()
         self.host_key = secrets.token_urlsafe(24)
         self.changed = threading.Condition()  # guards everything below
@@ -100,15 +108,19 @@ class Server(ThreadingHTTPServer):
         self.failures = {}
 
     def finish_request(self, request, client_address):
-        """Runs in the request's thread. With encryption on, one port serves TLS and plain HTTP."""
+        """Runs in the request's thread. One port serves TLS, plain HTTP and the video of phones on a cable."""
         secure = None
-        if self.tls:
-            request.settimeout(60)
-            try:
-                if request.recv(1, socket.MSG_PEEK) == b"\x16":  # a TLS handshake
-                    request = secure = self.tls.wrap_socket(request, server_side=True)
-            except OSError:
-                return
+        request.settimeout(60)
+        try:
+            first = request.recv(1, socket.MSG_PEEK)
+            if first == b"\x16" and self.tls:  # a TLS handshake
+                request = secure = self.tls.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        if first == b"\x00":  # neither starts like this, the relay's protocol does
+            if self.cable.off and client_address[0] == "127.0.0.1":
+                relay.serve(request, self.passes, lan_address())
+            return
         try:
             super().finish_request(request, client_address)
         finally:
@@ -119,6 +131,10 @@ class Server(ThreadingHTTPServer):
         # A guest that closes during a long poll is normal, not worth a traceback.
         if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
+
+    def cable_changed(self):
+        with self.changed:
+            self.bump()
 
     def bump(self):
         self.version += 1
@@ -140,7 +156,9 @@ class Server(ThreadingHTTPServer):
 
     def end(self, key):
         """The guest is gone. One that was allowed once has to ask again."""
-        device_id = self.sessions.pop(key)["id"]
+        session = self.sessions.pop(key)
+        self.passes.users.pop(session.get("pass"), None)
+        device_id = session["id"]
         if self.devices.get(device_id, {}).get("once"):
             del self.devices[device_id]
 
@@ -249,6 +267,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, (ROOT / "view.html").read_bytes(), "text/html; charset=utf-8")
         elif url.path == "/icon.svg":
             self.reply(200, (ROOT / "assets" / "icon.svg").read_bytes(), "image/svg+xml")
+        elif url.path == "/icon.png":  # iOS takes no SVG
+            self.reply(200, (ROOT / "assets" / "icon-512.png").read_bytes(), "image/png")
         elif url.path == "/common.js":
             self.reply(200, bundle.script().encode(), "text/javascript; charset=utf-8")
         elif url.path == "/pages":  # help, about, settings and the other pages
@@ -263,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                       "fingerprint": server.fingerprint, "paired": bool(server.devices),
                       "addresses": server.addresses(), "port": server.server_address[1],
                       "linux": sys.platform == "linux", "windows": sys.platform == "win32",
-                      "virtual": bool(shutil.which("krfb-virtualmonitor"))}
+                      "allow": can_allow_input() and not server.backend}
             self.reply(200, page.replace("__CONFIG__", json.dumps(config)).encode(), "text/html; charset=utf-8")
         # The pairing QR code holds the PIN, so it is for the host app only. An <img> sends no headers.
         elif url.path == "/qr.svg" and self.local():
@@ -280,9 +300,10 @@ class Handler(BaseHTTPRequestHandler):
             with server.changed:
                 server.changed.wait_for(lambda: str(server.version) != since, timeout=10)
                 result = {"version": server.version, "pin": server.pin, "stopping": server.stopping,
-                          "open": server.open,
+                          "open": server.open, "cable": server.cable.state,
                           "devices": server.listing()}
             result["addresses"] = server.addresses()  # networks come and go: Wi-Fi, USB tethering
+            result["virtual"] = monitors.kind()  # so may the driver for it
             self.reply(200, result)
         elif url.path == "/poll":
             session = self.session()
@@ -305,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         self.connection.settimeout(None)
-        backend, held = self.server.backend, set()
+        held = set()
         try:
             while len(head := self.rfile.read(2)) == 2:
                 opcode, length = head[0] & 0x0F, head[1] & 0x7F
@@ -315,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                 if opcode == 8 or length == 127 or not head[1] & 0x80:
                     break
                 mask, data = self.rfile.read(4), self.rfile.read(length)
+                backend = self.server.backend  # may come later, once the user allows it
                 if opcode != 1 or not backend:
                     continue
                 try:
@@ -325,8 +347,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:  # nothing stays down after the host app is gone, however it went
             for press, name in held:
                 press(name, False)
-            if backend:
-                backend.lift()
+            if self.server.backend:
+                self.server.backend.lift()
 
     def do_POST(self):
         try:
@@ -364,8 +386,22 @@ class Handler(BaseHTTPRequestHandler):
         elif action in ("settings", "hotspot"):
             if not open_settings(action):
                 return 409, {"code": "err.settings"}
+        elif action == "cable":
+            server.cable.turn(bool(data["on"]))
+        elif action == "input":  # Linux: asks for the administrator's password
+            server.backend = server.backend or allow_input()
+            if not server.backend:
+                return 409, {"code": "err.input"}
+        elif action == "driver":  # Windows
+            try:
+                monitors.install_driver(DATA)
+            except (OSError, ValueError) as error:
+                print(f"Could not set up the driver: {error}")
+                return 409, {"code": "err.driver"}
         elif action == "monitor":
-            monitor = start_virtual_monitor(str(data["size"]), len(server.monitors) + 1)
+            if monitors.kind() == "krfb":
+                return 409, {"code": "err.krfb"}
+            monitor = monitors.start(str(data["size"]), len(server.monitors) + 1)
             if not monitor:
                 return 409, {"code": "err.monitor"}
             server.monitors.append(monitor)
@@ -408,7 +444,14 @@ class Handler(BaseHTTPRequestHandler):
             session = server.find(data["to"])
             if session and session["state"] == "connected":
                 sdp = MDNS.sub(rf"\g<1>{session['server_ip']}", data["sdp"])
-                session["queue"].put({"sdp": sdp, "offer": data["offer"]})
+                message = {"sdp": sdp, "offer": data["offer"]}
+                if session["phone_port"]:
+                    server.passes.users.pop(session.get("pass"), None)
+                    user, password = server.passes.add(sdp)
+                    session["pass"] = user.encode()
+                    message["relay"] = {"urls": f"turn:127.0.0.1:{session['phone_port']}?transport=tcp",
+                                        "username": user, "credential": password}
+                session["queue"].put(message)
             return 200, {}
         if self.path == "/control" and self.is_host():
             return self.control(data["action"], data["id"])
@@ -460,14 +503,19 @@ class Handler(BaseHTTPRequestHandler):
             name = str(data.get("name", "")).strip()[:40] or "Unnamed device"
         # One session per device: a reloaded guest replaces its old one.
         for key in [k for k, s in server.sessions.items() if s["id"] == device_id]:
-            del server.sessions[key]
+            server.passes.users.pop(server.sessions.pop(key).get("pass"), None)
         # Browsers hide LAN addresses behind *.local names that often fail to resolve,
         # so remember the real ones and write them back into the SDP.
         client_ip = server.lan_ip if ip.startswith("127.") else ip
         server_ip = self.connection.getsockname()[0]
         server_ip = server.lan_ip if server_ip.startswith("127.") else server_ip
+        # Through a cable the phone asks for its own port, not for this server's.
+        phone_port = server.cable.phone_port if server.cable.off and ip == "127.0.0.1" and self.headers.get(
+            "Host", "").endswith(f":{server.cable.phone_port}") else None
+        if phone_port:
+            server_ip = lan_address()  # where the relay will be, also if the network changed since the start
         key = secrets.token_urlsafe(24)
-        session = {"id": device_id, "name": name, "queue": queue.Queue(), "seen": time.monotonic(),
+        session = {"phone_port": phone_port, "id": device_id, "name": name, "queue": queue.Queue(), "seen": time.monotonic(),
                    "client_ip": client_ip, "server_ip": server_ip, "epoch": 0, "answer": None, "state": state}
         server.sessions[key] = session
         server.set_state(session, state)
@@ -578,18 +626,6 @@ def load_tls(folder):
     return context, hashlib.sha256(der).hexdigest().upper()
 
 
-def start_virtual_monitor(size, number):
-    """KDE Plasma (Wayland) only: add a real extra monitor for as long as the process runs."""
-    if not re.fullmatch(r"\d{3,5}x\d{3,5}", size) or not shutil.which("krfb-virtualmonitor"):
-        return None
-    with socket.socket() as sock:
-        sock.bind(("", 0))
-        port = sock.getsockname()[1]
-    # It also serves VNC, which we do not use: a random password keeps others out.
-    return subprocess.Popen(["krfb-virtualmonitor", "--name", f"commander{number}", "--resolution", size,
-                             "--password", secrets.token_urlsafe(12), "--port", str(port)])
-
-
 def start_audio_source():
     """Linux: browsers hide "monitor" devices, so expose what the speakers play as a microphone."""
     try:
@@ -607,6 +643,10 @@ def start_audio_source():
                               capture_output=True, text=True, check=True, timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def can_allow_input():
+    return sys.platform == "linux" and bool(shutil.which("pkexec"))
 
 
 def open_settings(action):
@@ -660,7 +700,7 @@ def main():
     parser.add_argument("--encrypt", action="store_true",
                         help="HTTPS for guests; also allows them to type on this computer")
     parser.add_argument("--extend", metavar="WxH", action="append", default=[],
-                        help="create a virtual monitor (KDE only), repeat for more")
+                        help="create a virtual monitor, repeat for more")
     parser.add_argument("--close-delay", type=int, default=CLOSE_DELAY, metavar="SECONDS",
                         help="how long to keep a guest that stopped responding (at least 25, or -1 for ever)")
     parser.add_argument("--autostart", choices=("on", "off"), help="start at login with these options, then exit")
@@ -687,9 +727,9 @@ def main():
     except OSError as error:
         sys.exit(f"Cannot use port {args.port} ({error.strerror}). Is Commander already running?")
     for size in args.extend:
-        monitor = start_virtual_monitor(size, len(server.monitors) + 1)
+        monitor = monitors.start(size, len(server.monitors) + 1)
         if not monitor:
-            sys.exit("--extend needs krfb-virtualmonitor (KDE: install 'krfb') and WIDTHxHEIGHT. See README.")
+            sys.exit("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
         server.monitors.append(monitor)
     discovery = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     discovery.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -720,8 +760,12 @@ def main():
             server.stopping = True
             server.bump()
         time.sleep(0.3)
-        for monitor in server.monitors:
-            monitor.terminate()
+        server.cable.turn(False)
+        for monitor in reversed(server.monitors):
+            try:
+                monitor.terminate()
+            except (OSError, subprocess.SubprocessError):
+                pass  # the desktop is gone already
         if server.audio_module:
             subprocess.run(["pactl", "unload-module", server.audio_module], check=False)
 

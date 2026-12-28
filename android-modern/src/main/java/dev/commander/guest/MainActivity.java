@@ -149,6 +149,7 @@ public class MainActivity extends AppCompatActivity {
         boolean first = firstRun();
         showAddress(null);
         if (first) openPages("setup");
+        if (state == null && cable(getIntent())) return;
         String last = preferences().getString("address", "");
         if (state == null && preferences().getBoolean("auto", false) && !last.isEmpty()
                 && !ConnectionService.DISCONNECT.equals(getIntent().getAction())) {
@@ -161,6 +162,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (ConnectionService.DISCONNECT.equals(intent.getAction())) disconnect();
+        else if (web == null) cable(intent);
     }
 
     @Override
@@ -169,6 +171,17 @@ public class MainActivity extends AppCompatActivity {
         if (wifi != null && wifi.isHeld()) wifi.release();
         if (trust != null) trust.dismiss();
         super.onDestroy();
+    }
+
+    /**
+     * The host opens the app like this when the phone is plugged in. Any app can, so only a port of this phone counts,
+     * and it still takes the PIN, or a pairing made there before.
+     */
+    private boolean cable(Intent intent) {
+        String address = intent.getStringExtra("cable");
+        if (address == null || !address.matches("127\\.0\\.0\\.1:\\d{1,5}")) return false;
+        connect(address);
+        return web != null;
     }
 
     private void stayConnected(String host) {
@@ -399,7 +412,8 @@ public class MainActivity extends AppCompatActivity {
             showAddress(getString(R.string.type_address));
             return;
         }
-        preferences().edit().putString("address", address).apply();
+        // The port on a cable is no address to come back to.
+        if (!address.startsWith("127.")) preferences().edit().putString("address", address).apply();
         String host = target.host;
         // Once a host was seen encrypted, never fall back to plain HTTP.
         boolean encrypted = target.https || target.trusted(preferences()) != null;

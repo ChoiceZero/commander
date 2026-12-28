@@ -3,7 +3,7 @@
 Commander no tiene cuentas, anuncios ni telemetría. Los desarrolladores no reciben nada de la aplicación.
 
 ## Qué viaja por tu red
-La imagen, el sonido, los toques y el texto van directamente entre tu ordenador y tus dispositivos. No se usa ningún servidor intermediario ni de conexión.
+La imagen, el sonido, los toques y el texto van directamente entre tu ordenador y tus dispositivos. No se usa ningún servidor fuera de tu ordenador.
 
 Cuando un dispositivo busca anfitriones, el ordenador responde con su nombre, el puerto y si usa cifrado. El ordenador ve el nombre y la dirección de red del dispositivo.
 
@@ -17,6 +17,7 @@ Sin cifrado (`--encrypt`), el PIN y la clave de vinculación cruzan la red sin c
 ## Conexiones a internet
 Solo ocurren si tú las pides:
 - La **búsqueda de actualizaciones** (desactivada salvo que la actives o pulses el botón) y la página de **Novedades** piden a GitHub la lista de versiones. GitHub ve tu dirección de red.
+- **Configurar monitores virtuales** (Windows) descarga de GitHub el instalador de Virtual Display Driver. GitHub ve tu dirección de red.
 - **Informar de un error** abre una incidencia de GitHub ya rellenada con la versión, el tipo de sistema y el tipo de error. No se envía nada hasta que la mandes.
 - Los enlaces al repositorio, a los desarrolladores y a las páginas de apoyo abren esos sitios.
 

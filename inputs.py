@@ -398,6 +398,28 @@ def open_input():
         return None, f"View only: cannot open /dev/uinput ({error.strerror}). See README."
 
 
+# Whoever sits at this computer may create input devices, from now on. 60 comes before the system's own rule 73,
+# which gives out the access; static_node keeps the device there after a restart, before the driver is loaded.
+RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
+RULE_FILE = "/etc/udev/rules.d/60-commander-uinput.rules"
+
+
+def allow_input():
+    """Linux: ask for the administrator's password once and set that rule. Returns the backend, or None."""
+    script = (f"echo '{RULE}' > {RULE_FILE} && udevadm control --reload; modprobe uinput; "
+              "udevadm trigger --settle --sysname-match=uinput")
+    try:
+        subprocess.run(["pkexec", "sh", "-c", script], stdout=subprocess.DEVNULL, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for _ in range(10):  # the access arrives a moment later
+        backend, _status = open_input()
+        if backend:
+            return backend
+        time.sleep(0.3)
+    return None
+
+
 def apply_input(backend, event, keyboard, held):
     """Check one event from a guest, then inject it. Keys are accepted only if `keyboard` is true.
     `held` collects what is down, as (method, name), for the caller to release."""

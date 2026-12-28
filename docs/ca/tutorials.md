@@ -5,15 +5,15 @@
 4. Prem **Accepta**. El mòbil mostra la teva pantalla.
 
 ## Controlar l’ordinador tocant
-1. Fes servir un ordinador amb Windows o Linux: un Mac només mostra la pantalla. A Linux, permet abans `/dev/uinput` com explica l’Ajuda.
+1. Fes servir un ordinador amb Windows o Linux: un Mac només mostra la pantalla. A Linux, prem abans **Permet el control remot** a l’aplicació amfitriona. L’Ajuda explica què permet.
 2. Deixa **Xifrat** activat a la finestra de control del servidor per poder escriure.
 3. Connecta el mòbil o la tauleta com a dalt.
 4. Al **Menú**, posa **Toc** en **pantalla tàctil**.
 5. Toca i fes el pessic sobre la imatge. L’ordinador respon com a una pantalla tàctil.
 6. Obre **Menú**, després **Teclat**, i escriu. El text apareix a l’ordinador.
 
-## Tenir un monitor extra real a KDE
-1. Instal·la `krfb`.
+## Tenir un monitor extra real
+1. A KDE, instal·la `krfb`. A Windows, prem **Configura monitors virtuals** a l’aplicació amfitriona i instal·la el controlador.
 2. A l’aplicació amfitriona, prem **Afegeix un monitor virtual**. El sistema guanya una pantalla nova.
 3. Col·loca-la a **Configuració de pantalla**.
 4. Prem **Comparteix la pantalla** i tria el monitor nou. Arrossega-hi una finestra i apareixerà al teu dispositiu.

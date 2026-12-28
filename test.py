@@ -22,10 +22,13 @@ import xml.dom.minidom
 from pathlib import Path
 
 import bundle
+import cable
 import guest as guest_app
 import inputs
+import monitors
 import prefs
 import qr
+import relay
 import server as commander
 import ui
 
@@ -605,6 +608,98 @@ import release  # noqa: E402
 assert release.plan([], [], "stable")["version"] == "0.0.1"
 assert release.plan(["0.0.1"], [], "nightly")["version"] == "0.0.2-nightly.1"
 assert release.plan(["0.0.1", "0.0.2-nightly.1"], [], "stable")["version"] == "0.0.2"
+
+# the relay that carries video through a USB cable
+passes = relay.Passes()
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as page, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other, \
+        socket.create_server(("127.0.0.1", 0)) as listener:
+    for sock in (page, other):
+        sock.bind(("127.0.0.1", 0))
+        sock.settimeout(0.5)
+    user, password = passes.add(f"a=candidate:1 1 udp 1 127.0.0.1 {page.getsockname()[1]} typ host\r\n")
+    phone = socket.create_connection(listener.getsockname(), timeout=5)
+    threading.Thread(target=relay.serve, args=(listener.accept()[0], passes, "127.0.0.1"), daemon=True).start()
+    answers = phone.makefile("rb")
+
+    def ask(kind, *more, key=hashlib.md5(f"{user}:commander:{password}".encode()).digest()):
+        phone.sendall(relay.message(kind, b"t" * 12, relay.attribute(6, user.encode()), *more, key=key))
+        kind, size = struct.unpack("!HH", answers.read(4))
+        answers.read(16)
+        return kind, relay.attributes(answers.read(size))[0]
+
+    address = lambda sock: relay.attribute(0x12, relay.packed(sock.getsockname()))
+    number = lambda n: relay.attribute(0x0C, struct.pack("!HH", n, 0))
+    assert ask(relay.ALLOCATE, key=b"wrong")[0] == 0x113 and ask(relay.ALLOCATE, key=None)[0] == 0x113
+    kind, found = ask(relay.ALLOCATE)
+    assert kind == 0x103
+    entrance = relay.unpacked(found[0x16])
+    assert ask(relay.CHANNEL, number(0x4001), address(other))[0] == 0x119  # only to the host page
+    assert ask(relay.CHANNEL, number(0x4000), address(page))[0] == 0x109
+    phone.sendall(b"\x40\x00\x00\x03abc\x00" + b"\x40\x01\x00\x03bad\x00")
+    phone.sendall(relay.message(relay.SEND, b"t" * 12, address(other), relay.attribute(0x13, b"bad")))
+    assert page.recv(99) == b"abc"
+    other.sendto(b"bad", entrance)  # another program on this computer
+    page.sendto(b"hello", entrance)
+    assert answers.read(12) == b"\x40\x00\x00\x05hello\x00\x00\x00"
+    for sock in (page, other):
+        try:
+            raise AssertionError(sock.recv(99))
+        except TimeoutError:
+            pass
+    phone.close()
+
+# the strings of the iPhone app: every one it uses exists, in the form Apple's tools read
+with tempfile.TemporaryDirectory() as folder:
+    bundle.ios_strings(Path(folder))
+    known = set(re.findall(r'^"(\w+)" = ".*";$', Path(folder, "de.lproj", "Localizable.strings").read_text(encoding="utf-8"), re.M))
+swift = Path(__file__).with_name("ios").joinpath("App.swift").read_text(encoding="utf-8")
+assert {word for word in re.findall(r'"([a-z_]+)"', swift) if "_" in word} | {"address", "connect", "cancel", "trust"} <= known
+
+# phones on a cable
+assert cable.phones("List of devices attached\nA1\tdevice\nB2\tunauthorized\n192.168.1.9:5555\tdevice\nadb-C._adb-tls-connect._tcp\tdevice\n\n") \
+    == {"A1": "device", "B2": "unauthorized"}
+srv = start(Path(tempfile.mkdtemp()) / "devices.json")
+srv.cable.off = threading.Event()  # on, without looking for phones
+through = {"Host": f"127.0.0.1:{srv.cable.phone_port}"}
+with socket.create_connection(srv.server_address) as raw:  # the same port answers the relay's protocol
+    raw.sendall(relay.message(relay.ALLOCATE, b"t" * 12))
+    assert raw.recv(2) == b"\x01\x13"
+for headers, expected in ((through, True), ({}, False)):
+    guest_key = call("/join", {"pin": srv.pin, "name": "cable"}, headers=headers)[1]["key"]
+    guest_id = srv.sessions[guest_key]["id"]
+    call("/control", {"action": "once", "id": guest_id}, srv.host_key)
+    call("/offer", {"to": guest_id, "offer": "o", "sdp": "a=candidate:1 1 udp 1 1234.local 5000 typ host\r\n"}, srv.host_key)
+    messages = []
+    while not srv.sessions[guest_key]["queue"].empty():
+        messages.append(srv.sessions[guest_key]["queue"].get())
+    assert ("relay" in messages[-1]) is expected, messages
+    call("/guest", {"action": "leave"}, guest_key)
+    assert not srv.passes.users
+srv.shutdown()
+
+# virtual monitors
+settings = "<resolutions>\n    <resolution><width>1920</width>\n<height>1080</height></resolution>\n    </resolutions>"
+assert monitors.with_size(settings, "1920x1080") == settings
+assert monitors.with_size(settings, "1280x800").count("<resolution>") == 2
+assert monitors.start("1x1; rm", 1) is None
+with tempfile.TemporaryDirectory() as folder:
+    source = Path(folder, "setup.exe")
+    source.write_bytes(b"program")
+    digest = hashlib.sha256(b"program").hexdigest()
+    assert monitors.fetch(source.as_uri(), digest, Path(folder, "good")).read_bytes() == b"program"
+    try:
+        monitors.fetch(source.as_uri(), "0" * 64, Path(folder, "bad"))
+        raise AssertionError("a changed download was accepted")
+    except ValueError:
+        assert not Path(folder, "bad").exists()
+
+# the permission for remote control on Linux
+if sys.platform == "linux":
+    asked, real_run, real_open = [], inputs.subprocess.run, inputs.open_input
+    inputs.subprocess.run, inputs.open_input = lambda command, **_: asked.append(command), lambda: ("backend", "")
+    assert inputs.allow_input() == "backend" and asked[0][:3] == ["pkexec", "sh", "-c"] and inputs.RULE in asked[0][3]
+    inputs.subprocess.run, inputs.open_input = real_run, real_open
+    subprocess.run(["sh", "-n", "-c", asked[0][3]], check=True)
 
 # the control window's server: runs until its pipe closes
 with socket.socket() as free:
