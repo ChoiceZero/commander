@@ -42,6 +42,16 @@ Name: "{autodesktop}\Commander Guest"; Filename: "{app}\commander-guest.exe"; Ta
 [Run]
 Filename: "{app}\commander-guest.exe"; Description: "{cm:LaunchProgram,Commander Guest}"; Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-; What "Start with this computer" wrote, which would otherwise point at a file that is gone.
-Type: files; Name: "{userstartup}\commander-guest.bat"
+[Code]
+// What "Start with this computer" wrote would point at a file that is gone. The portable app writes the same
+// file, but under its own name, and keeps it.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Startup: String;
+  Text: AnsiString;
+begin
+  Startup := ExpandConstant('{userstartup}\commander-guest.bat');
+  if (CurUninstallStep = usPostUninstall) and LoadStringFromFile(Startup, Text)
+    and (Pos('\commander-guest.exe', String(Text)) > 0) then
+    DeleteFile(Startup);
+end;

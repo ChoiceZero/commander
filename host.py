@@ -27,9 +27,12 @@ def main():
     boot = tkinter.BooleanVar(value=saved.get("boot", False))
 
     def at_login():
-        prefs.save("host", boot=boot.get())
         # The name `server.py --autostart` uses too, so only one server ever starts at login.
-        autostart("commander-host", [*command("host")[1:], *sys.argv[1:]], boot.get())
+        on = boot.get()
+        boot.set(not on)  # what it stays at if the next line fails
+        autostart("commander-host", [*command("host")[1:], *sys.argv[1:]], on)
+        boot.set(on)
+        prefs.save("host", boot=on)
 
     ui.switches(window, [(t("tk.encrypted"), encrypt, lambda: prefs.save("host", encrypt=encrypt.get())), (t("tk.boot"), boot, at_login)])
     buttons = ttk.Frame(window)

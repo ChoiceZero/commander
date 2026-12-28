@@ -472,6 +472,27 @@ prefs.apply_import({}, replace=True)
 assert entries.pop("commander-host") is False
 prefs.apply_import({}, replace=False)
 assert "commander-host" not in entries  # never ticked here: the command line's entry stays
+prefs.save("host", boot=True)
+prefs.apply_import({"settings": {"lang": "fr"}}, replace=False)
+assert "commander-host" not in entries  # unchanged: the entry keeps the options it was made with
+
+
+def refuse(*_):
+    raise PermissionError
+
+
+prefs.autostart = refuse
+try:
+    prefs.apply_import({}, replace=True)
+except PermissionError:
+    pass
+assert prefs.read("host") == {"boot": True}  # still starts at login, and still says so
+prefs.autostart = lambda name, arguments, on: entries.__setitem__(name, on)
+prefs.apply_import({}, replace=True)
+sys.guest_only = True
+prefs.apply_import({"host": {"boot": True}, "guest": {"auto": True}}, replace=False)
+del sys.guest_only
+assert prefs.read("host") == {} and prefs.read("guest")["auto"] and entries.pop("commander-host") is False
 (prefs.DATA / "guest-profile").mkdir()
 assert prefs.clear() and not any(prefs.DATA.iterdir())
 

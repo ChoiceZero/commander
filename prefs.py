@@ -127,15 +127,18 @@ def parse_import(text):
 
 
 def apply_import(desktop, replace):
-    booted = read("host").get("boot")
-    for name, (file, keys) in FILES.items():
-        # Replacing drops the settings, not what is never exported (the trusted certificates).
-        kept = {key: value for key, value in read(name).items() if not (replace and key in keys)}
-        private_write(DATA / file, json.dumps({**kept, **desktop.get(name, {})}))
-    autostart("commander-guest", command("guest")[1:], bool(read("guest").get("boot")))
-    boots = bool(read("host").get("boot"))
-    if booted or boots:  # otherwise leave what `server.py --autostart` set up
-        autostart("commander-host", command("host")[1:], boots)
+    if getattr(sys, "guest_only", False):  # it has no server to start at login
+        desktop = {name: values for name, values in desktop.items() if name != "host"}
+    # Replacing drops the settings, not what is never exported (the trusted certificates).
+    after = {name: {**{key: value for key, value in read(name).items() if not (replace and key in keys)},
+                    **desktop.get(name, {})} for name, (_, keys) in FILES.items()}
+    # First, so that a login entry that cannot be changed is not saved as if it had been.
+    for role in ("guest", "host"):
+        boots = bool(after[role].get("boot"))
+        if boots != bool(read(role).get("boot")):  # the same: keep its entry, and the options it starts with
+            autostart(f"commander-{role}", command(role)[1:], boots)
+    for name, (file, _) in FILES.items():
+        private_write(DATA / file, json.dumps(after[name]))
 
 
 def clear():

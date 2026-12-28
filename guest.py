@@ -159,9 +159,12 @@ def main():
 
     # Only what was just changed is written: the server window may have cleared or imported the rest meanwhile.
     def remember(name):
-        prefs.save("guest", **{name: options[name].get()})
+        on = options[name].get()
         if name == "boot":
-            autostart("commander-guest", command("guest")[1:], options["boot"].get())
+            options[name].set(not on)  # what it stays at if the next line fails
+            autostart("commander-guest", command("guest")[1:], on)
+            options[name].set(on)
+        prefs.save("guest", **{name: on})
 
     def pick(address):
         if not process:

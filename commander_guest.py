@@ -19,6 +19,7 @@ if __name__ == "__main__":
             traceback.print_exc()
             sys.exit(1)
         sys.exit(0)
+    sys.guest_only = True  # for prefs.py: this file cannot start a server
     if sys.argv[1:2] != ["guest"]:
         sys.argv.insert(1, "guest")
     commander.main()
