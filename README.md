@@ -100,6 +100,10 @@ Pick a found host, or type the guest address shown in the host app. The first ti
 |-|-|
 | <img src="screenshots/guest-web-pair.png" width="240" alt="The guest page asks for the device's name and the PIN"> | <img src="screenshots/guest-web-menu.png" width="600" alt="The open menu over the shared desktop"> |
 
+| Android app | The computer's screen on an Android phone |
+|-|-|
+| <img src="screenshots/android-connect.png" width="240" alt="The Android app asks for the host's address"> | <img src="screenshots/android-live.png" width="600" alt="The shared desktop on a phone held sideways"> |
+
 ### Background connection
 
 A guest that is hidden or minimized stays connected. The host pauses its video, sound keeps playing, and the picture returns at once.
