@@ -15,6 +15,8 @@ import sysconfig
 from ast import literal_eval
 from pathlib import Path
 
+from installers import IDENTIFIER
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD, DIST = ROOT / "build", ROOT / "dist"
 DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "app.json", "LICENSE", "PRIVACY.md",
@@ -84,6 +86,8 @@ def build(name="Commander", script="commander.py"):
         options += ["--windowed", "--icon", str(icon())]
     if sys.platform == "win32":
         options += ["--version-file", str(windows_details())]
+    if mac and name == "Commander-Guest":
+        options += ["--osx-bundle-identifier", IDENTIFIER]  # its .pkg installer is known by it
     for name in DATA:
         options += ["--add-data", f"{ROOT / name}{os.pathsep}{name if (ROOT / name).is_dir() else '.'}"]
     subprocess.run([sys.executable, "-m", "PyInstaller", *options, str(ROOT / script)], check=True)

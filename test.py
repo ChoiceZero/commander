@@ -25,6 +25,7 @@ import inputs
 import prefs
 import qr
 import server as commander
+import ui
 
 
 class FakeInput:
@@ -385,6 +386,9 @@ assert(!newer('0.0.1', '0.0.1') && !newer('0.0.2-nightly.1', '0.0.2') && !newer(
 
 # release versions
 sys.path.insert(0, str(Path(__file__).with_name(".github") / "scripts"))
+assert [ui.positions(n) for n in (0, 1, 2, 3)] == [[], ["Card"], ["First", "Last"], ["First", "Middle", "Last"]]
+assert guest_app.grid("00112233445566778899").splitlines() == ["00 11 22 33   44 55 66 77", "88 99   "]
+
 import release  # noqa: E402
 assert release.plan([], [], "stable")["version"] == "0.0.1"
 assert release.plan(["0.0.1"], [], "nightly")["version"] == "0.0.2-nightly.1"

@@ -36,4 +36,15 @@ final class Prefs {
     static String language(Context context) {
         return context.getResources().getConfiguration().getLocales().get(0).getLanguage();
     }
+
+    /** "AA:BB:…" as rows of eight pairs, in two groups of four, which can be compared by eye. */
+    static String grid(String fingerprint) {
+        String[] pairs = fingerprint.split(":");
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < pairs.length; i++) {
+            if (i > 0) text.append(i % 8 == 0 ? "\n" : i % 4 == 0 ? "   " : " ");
+            text.append(pairs[i]);
+        }
+        return text.toString();
+    }
 }

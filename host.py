@@ -25,19 +25,18 @@ def main():
     window = ui.window(t("tk.server"))
     process, url, output = None, "", queue.Queue()
 
-    status = ttk.Label(ui.header(window, t("tk.server")), text=t("tk.stopped"), compound="left", style="Muted.TLabel")
-    status.pack(side="right", padx=(24, 0))
-    controls = ui.card(window)
+    ui.header(window, t("tk.server"))
+    status = ttk.Label(window, text=t("tk.stopped"), compound="left", style="Muted.TLabel")
+    status.pack(anchor="w", pady=(0, 8))
     encrypt = tkinter.BooleanVar(value=saved.get("encrypt", True))
-    ttk.Checkbutton(controls, text=t("tk.encrypted"), variable=encrypt,
-                    style="Card.Switch.TCheckbutton",
-                    command=lambda: private_write(SAVED, json.dumps({"encrypt": encrypt.get()}))).pack(anchor="w")
-    buttons = tkinter.Frame(controls, bg=ui.CARD)
-    buttons.pack(anchor="w", pady=(8, 0))
-    ttk.Label(window, text=t("tk.output"), style="Muted.TLabel").pack(anchor="w", pady=(10, 4))
-    log = ui.flat(tkinter.Text, ui.card(window), width=72, height=8, state="disabled", wrap="char",
+    ui.switches(window, [(t("tk.encrypted"), encrypt,
+                          lambda: private_write(SAVED, json.dumps({"encrypt": encrypt.get()})))])
+    buttons = ttk.Frame(window)
+    buttons.pack(fill="x", pady=(12, 0))
+    ttk.Label(window, text=t("tk.output"), style="Section.TLabel").pack(anchor="w", padx=4, pady=(20, 8))
+    log = ui.flat(tkinter.Text, ui.card(window), width=54, height=10, state="disabled", wrap="char",
                   font=window.fonts["mono"])
-    log.pack()
+    log.pack(fill="x")
 
     def write(line):
         log["state"] = "normal"
@@ -68,11 +67,11 @@ def main():
             process.stdin.close()
             window.after(3000, lambda stopping=process: stopping.poll() is None and stopping.kill())
 
-    start_button = ttk.Button(buttons, text=t("tk.start"), style="Card.Primary.TButton", command=start)
-    stop_button = ttk.Button(buttons, text=t("tk.stop"), style="Card.TButton", command=stop)
-    app_button = ttk.Button(buttons, text=t("tk.open"), style="Card.TButton", command=lambda: url and open_app(url))
+    start_button = ttk.Button(buttons, text=t("tk.start"), style="Primary.TButton", command=start)
+    stop_button = ttk.Button(buttons, text=t("tk.stop"), command=stop)
+    app_button = ttk.Button(buttons, text=t("tk.open"), command=lambda: url and open_app(url))
     for button in (start_button, stop_button, app_button):
-        button.pack(side="left", padx=(0, 8))
+        button.pack(side="left", fill="x", expand=True, padx=(0 if button is start_button else 8, 0))
 
     def watch():
         nonlocal process, url
@@ -100,7 +99,7 @@ def main():
         window.destroy()
 
     footer = ttk.Frame(window)
-    footer.pack(fill="x", pady=(10, 0))
+    footer.pack(fill="x", pady=(16, 0))
     # The built app is one file: this is how its guest window is reached.
     ttk.Button(footer, text=t("tk.guest"), command=lambda: subprocess.Popen(command("guest"))).pack(side="left")
     ui.settings(window, footer, close).pack(side="right")

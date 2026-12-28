@@ -44,7 +44,18 @@ jobs:
           esac
           python .github/scripts/smoke.py "$app"
           "$guest" --check
-          if [ "$RUNNER_OS" = Linux ]; then python .github/scripts/linux_packages.py packages; fi
+          # Make the packages too, and install the setup programs to see that the installed app starts.
+          case "$RUNNER_OS" in
+            Windows)
+              python .github/scripts/installers.py "$guest" dist/setup.exe
+              MSYS_NO_PATHCONV=1 dist/setup.exe /VERYSILENT /SUPPRESSMSGBOXES "/DIR=$(cygpath -w "$RUNNER_TEMP/guest")"
+              "$RUNNER_TEMP/guest/commander-guest.exe" --check ;;
+            macOS)
+              python .github/scripts/installers.py dist/Commander-Guest.app dist/setup.pkg
+              sudo installer -pkg dist/setup.pkg -target /
+              /Applications/Commander-Guest.app/Contents/MacOS/Commander-Guest --check ;;
+            *) python .github/scripts/linux_packages.py packages ;;
+          esac
 
   android:
     runs-on: ubuntu-latest

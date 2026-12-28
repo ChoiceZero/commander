@@ -20,6 +20,6 @@ public class FingerprintGridTest {
     @Test
     public void eightPairsPerRowInTwoGroups() {
         assertEquals("00 01 02 03   04 05 06 07\n08 09",
-                MainActivity.grid("00:01:02:03:04:05:06:07:08:09"));
+                Prefs.grid("00:01:02:03:04:05:06:07:08:09"));
     }
 }

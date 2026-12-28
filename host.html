@@ -11,15 +11,15 @@
            padding: .6rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border); }
   main { max-width: 44rem; margin: 0 auto; padding: 0 1rem 2rem; }
   .card > * { padding: .75rem 1rem; margin: 0; }
-  .card > * + * { border-top: 1px solid var(--border); }
   .field { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
-  .big { font-size: 1.15rem; font-weight: 600; }
+  .big { font-size: 1.25rem; font-weight: 500; }
   #pin { letter-spacing: .12em; }
   #fingerprint { display: block; font-size: .72rem; margin-top: .25rem; }
-  #devices { list-style: none; padding: 0; margin: 0; border-top: 0; }
+  /* each device is a row of the list, so the list itself has no background */
+  #devices { list-style: none; padding: 0; margin: 0; background: none; }
   #devices:empty { display: none; }
-  li + li { border-top: 1px solid var(--border); }
-  li { padding: .75rem 1rem; }
+  #empty { border-radius: var(--radius) !important; }
+  #devices > li { padding: .75rem 1rem; }
   .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   .who b { font-weight: 500; }
   details > summary { cursor: pointer; color: var(--muted); margin-top: .4rem; }
@@ -29,8 +29,8 @@
   fieldset strong { flex-basis: 100%; font-weight: 500; font-size: .8rem; color: var(--muted); }
   input[type=number] { width: 4.5rem; }
   #size { width: 7.5rem; }
-  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem; }
-  .connect > * + * { border: 0; padding: .75rem 1rem; }  /* side by side, not stacked rows */
+  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem; background: var(--card); border-radius: var(--radius); }
+  .connect > * { background: none; margin: 0 !important; }  /* side by side, not stacked rows */
   .connect > div { flex: 1; min-width: 14rem; }
   .connect figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
   .connect img { border-radius: var(--radius); }
@@ -76,7 +76,7 @@
   <h2 data-i18n="host.devices">Devices</h2>
   <div class="card">
     <p id="empty" class="muted" data-i18n="host.noDevices">No devices yet.</p>
-    <ul id="devices" aria-live="polite"></ul>
+    <ul id="devices" class="segments" aria-live="polite"></ul>
   </div>
   <h2 data-i18n="host.server">Server</h2>
   <div class="card">

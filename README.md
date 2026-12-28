@@ -15,13 +15,15 @@ Files are on the [releases page](https://github.com/ChoiceZero/commander/release
 | Windows (x64, ARM64) | `Commander-…-windows-….exe` | Unsigned for now: SmartScreen warns. **More info**, then **Run anyway**. |
 | macOS (Apple silicon `arm64`, Intel `x64`) | `Commander-…-macos-….zip` | Unsigned: after the first refused start, **System Settings → Privacy & Security → Open Anyway**. |
 | Linux (x64, ARM64) | `Commander-…-linux-….tar.gz` | Extract and run `./Commander`. |
-| Guest only, Windows | `Commander-Guest-…-windows-….exe` | As the Windows host above. |
-| Guest only, macOS | `Commander-Guest-…-macos-….zip` | As the macOS host above. |
+| Guest only, Windows setup | `Commander-Guest-…-windows-…-setup.exe` | Run it. Installs for you, no administrator needed. SmartScreen as above. |
+| Guest only, Windows portable | `Commander-Guest-…-windows-…-portable.exe` | Run it from anywhere. |
+| Guest only, macOS setup | `Commander-Guest-…-macos-…-setup.pkg` | Open it: installs to Applications. Unsigned, as above. |
+| Guest only, macOS portable | `Commander-Guest-…-macos-…-portable.zip` | Unzip and run it from anywhere. |
 | Guest only, Linux | `Commander-Guest-…-linux-….deb`, `.rpm`, `.AppImage` or `.tar.gz` | `sudo apt install ./file.deb`, `sudo dnf install ./file.rpm`, or `chmod +x file.AppImage` and run it. |
 | Android, classic | `commander-guest-…-android.apk` | Allow installing from this source. |
 | Android, Material 3 | `commander-guest-m3-…-android.apk` | The same. |
 
-The desktop app opens the server window, which also has a button for the guest window. `Commander guest` and `Commander server` start those directly. A computer that only shows another's screen needs just the guest download. On Windows, **Encrypted** needs the `openssl` program on `PATH` (it comes with Git); untick it otherwise.
+The desktop app opens the server window, which also has a button for the guest window. `Commander guest` and `Commander server` start those directly. A computer that only shows another's screen needs just the guest download. Portable and installed guests both keep their settings in your home folder. On Windows, **Encrypted** needs the `openssl` program on `PATH` (it comes with Git); untick it otherwise.
 
 ## Host
 

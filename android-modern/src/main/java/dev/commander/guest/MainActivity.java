@@ -287,7 +287,7 @@ public class MainActivity extends AppCompatActivity {
         title.setText(changed ? R.string.changed_title : R.string.trust_title);
         if (changed) title.setTextColor(MaterialColors.getColor(title, androidx.appcompat.R.attr.colorError));
         ((TextView) sheet.findViewById(R.id.body)).setText(changed ? R.string.changed_body : R.string.trust_body);
-        ((TextView) sheet.findViewById(R.id.fingerprint)).setText(grid(fingerprint));
+        ((TextView) sheet.findViewById(R.id.fingerprint)).setText(Prefs.grid(fingerprint));
 
         boolean[] answered = {false};
         MaterialButton primary = sheet.findViewById(R.id.primary);
@@ -312,17 +312,6 @@ public class MainActivity extends AppCompatActivity {
         sheet.getBehavior().setSkipCollapsed(true);
         trust = sheet;
         sheet.show();
-    }
-
-    /** "AA:BB:…" as rows of eight pairs, in two groups of four, which can be compared by eye. */
-    static String grid(String fingerprint) {
-        String[] pairs = fingerprint.split(":");
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < pairs.length; i++) {
-            if (i > 0) text.append(i % 8 == 0 ? "\n" : i % 4 == 0 ? "   " : " ");
-            text.append(pairs[i]);
-        }
-        return text.toString();
     }
 
     /** Broadcasts on every network, including USB tethering, and lists whoever answers. */

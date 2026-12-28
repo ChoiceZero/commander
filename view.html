@@ -9,10 +9,15 @@
 <style>
   html, body { height: 100%; overflow: hidden; }
   main { display: grid; place-content: center; height: 100%; padding: 1rem; overflow: auto; }
-  form { display: grid; gap: .6rem; width: min(20rem, calc(100vw - 2rem)); padding: 1.25rem; }
-  form .brand { margin-bottom: .5rem; }
-  form label { color: var(--muted); }
-  form input:not([type=checkbox]), form button { height: 2.5rem; }
+  /* the Android app's first screen: a large mark over a large title, then full width controls */
+  form { display: grid; gap: .5rem; width: min(27rem, calc(100vw - 2rem)); }
+  form .brand { display: block; margin-bottom: 1.5rem; }
+  form .brand i { display: block; width: 4rem; height: 4rem; margin: 0 0 1rem; }
+  form h1 { font-size: 2.5rem; line-height: 1.2; }
+  form label { color: var(--muted); margin-top: .5rem; }
+  form input:not([type=checkbox]), form button { height: 3.5rem; border-radius: 1.25rem; }
+  form button { border-radius: 1.75rem; margin-top: .5rem; }
+  form button:active:not(:disabled) { border-radius: 1rem; }
   #pin { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .3em; text-align: center; font-size: 1.1rem; }
   #status:empty { display: none; }
   #status { color: var(--muted); text-align: center; }
@@ -20,19 +25,20 @@
   #video { position: absolute; max-width: none; }
   #pad { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #toggle { position: fixed; top: .5rem; right: .5rem; display: none; opacity: .5; box-shadow: 0 2px 8px #0006; }
-  #toggle:hover, #toggle:focus-visible, #toggle[aria-expanded=true] { opacity: 1; background: var(--card); }
-  #menu { position: fixed; top: 3rem; right: .5rem; width: 16rem; max-height: calc(100% - 3.5rem); overflow: auto;
-          display: grid; gap: .15rem; padding: .35rem; box-shadow: 0 12px 32px #0008; }
+  #toggle:hover, #toggle:focus-visible, #toggle[aria-expanded=true] { opacity: 1; }
+  #menu { position: fixed; top: 4rem; right: .5rem; width: 18rem; max-height: calc(100% - 4.5rem); overflow: auto;
+          display: grid; gap: .15rem; padding: .5rem; background: var(--card); border-radius: var(--radius);
+          box-shadow: 0 12px 32px #0008; }
   #menu button { text-align: left; }
   #menu label { display: flex; justify-content: space-between; gap: 1rem; align-items: center; min-height: 2.25rem; padding: 0 .75rem; }
-  #menu small { padding: .5rem .75rem; color: var(--muted); border-top: 1px solid var(--border); }
+  #menu small { padding: .5rem .75rem; color: var(--muted); border-top: 1px solid var(--outline); }
   #typing { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
   .live main { display: none; }
   .live #stage, .live #toggle { display: block; }
   body:not(.live) #menu { display: none; }
 </style>
 <main>
-<form id="form" class="card">
+<form id="form">
   <div class="brand"><i aria-hidden="true"></i><h1>Commander</h1></div>
   <label class="pairing" for="name" data-i18n="guest.name"></label>
   <input class="pairing" id="name" maxlength="40" autocomplete="off">
@@ -48,7 +54,7 @@
 </main>
 <div id="stage"><video id="video" autoplay muted playsinline></video><div id="pad"></div></div>
 <button id="toggle" aria-expanded="false" aria-controls="menu" data-i18n="guest.menu"></button>
-<div id="menu" class="card" hidden>
+<div id="menu" hidden>
   <button id="keyboard" class="ghost" data-i18n="keyboard"></button>
   <button id="sound" class="ghost"></button>
   <button id="full" class="ghost" data-i18n="guest.full"></button>
