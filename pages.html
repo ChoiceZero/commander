@@ -105,13 +105,13 @@ const flag = oneOf(true, false), themes = oneOf('', 'light', 'dark'), languages 
 // What each saved setting may hold: a file from elsewhere must not put anything else into the pages that use them.
 const APP_KEYS = { auto: flag, background: flag, address: v => typeof v === 'string' && v.length <= 300, theme: themes,
                    lang: oneOf('', ...languages) };
-const PREFS = { touch: oneOf('screen', 'direct', 'trackpad'), fps: oneOf('60', '30', '15'), mbps: oneOf('40', '20', '8', '3'),
+const PREFS = { touch: oneOf('screen', 'direct', 'trackpad'), fps: oneOf('120', '90', '60', '45', '30', '20', '15', '10', '5'), mbps: oneOf('40', '20', '8', '3'),
                 scale: oneOf('1', '0.75', '0.5', 'fit'), codec: oneOf('', 'H264', 'VP8', 'VP9', 'AV1', 'H265'), pointer: flag,
                 mouse: oneOf('mouse', 'touch'), pen: oneOf(true, false, 'pen', 'mouse', 'off'), keys: flag, turn: flag, awake: flag,
                 exit: oneOf('Alt+Shift', 'Control+Shift', 'Control+Alt', 'off'), muted: flag };
 const DEVICE = { screen: v => typeof v === 'string' && /^\d{0,2}$/.test(v), control: flag, pointer: flag, keyboard: flag,
-                 left: between(0, 99), top: between(0, 99), width: between(1, 100), height: between(1, 100),
-                 rotate: oneOf(0, 90, 180, 270), flip: flag, brightness: between(-50, 50), contrast: between(-50, 50) };
+                 fps: between(5, 120), mbps: between(1, 100), wall: oneOf(1, 2, 3, 4), left: between(0, 99), top: between(0, 99), width: between(1, 100), height: between(1, 100),
+                 rotate: between(0, 359), flip: flag, brightness: between(-50, 50), contrast: between(-50, 50) };
 function collect() {
   const settings = {};
   for (const key of Object.keys(localStorage)) if (KEYS.test(key)) settings[key] = localStorage.getItem(key);

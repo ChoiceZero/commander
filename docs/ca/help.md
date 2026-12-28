@@ -16,6 +16,8 @@ Amb el teclat en pantalla obert, una barra a la part superior té Esc, Tab, Ctrl
 
 ## El dispositiu no es connecta
 - Tots dos han de ser a la mateixa xarxa. Un cable USB funciona amb la compartició de connexió per USB.
+- Sense xarxa comuna: prem **Punt d’accés Wi-Fi** a l’aplicació amfitriona, activa el punt d’accés i connecta-hi el dispositiu.
+- Amb **Xifrat**, emparella amb l’adreça que acaba en `.local`: és la mateixa per Wi-Fi, cable i punt d’accés, així que només emparelles una vegada. Alguns dispositius antics no troben aquests noms.
 - Permet el port TCP 8080 i el port UDP 47811 al tallafoc de l’ordinador.
 - Després d’uns quants PIN incorrectes, prem **PIN nou** a l’aplicació amfitriona.
 - **Permet que es connectin dispositius** està desactivat a l’aplicació amfitriona: cap dispositiu es pot connectar fins que s’activi.
@@ -30,6 +32,7 @@ Amb el teclat en pantalla obert, una barra a la part superior té Esc, Tab, Ctrl
 - Fes servir un cable USB o Wi-Fi de 5 GHz a prop de l’encaminador.
 - Abaixa **Resolució** o **Fotogrames** al **Menú**, o puja **Qualitat** si la xarxa ho permet.
 - **com aquesta pantalla** a **Resolució** no envia més píxels dels que el dispositiu pot mostrar.
+- **Fotogrames** arriba a 120, fins on ho permetin el navegador i les dues pantalles. L’aplicació amfitriona pot fixar els fotogrames i la qualitat màxims de cada dispositiu.
 
 ## Ampliar en lloc de duplicar
 A KDE, prem **Afegeix un monitor virtual** a l’aplicació amfitriona i comparteix aquell monitor. En altres sistemes, afegeix-ne un amb el sistema o amb un controlador de pantalla virtual.

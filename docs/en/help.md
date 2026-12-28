@@ -16,6 +16,8 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 
 ## The device cannot connect
 - Both devices must be on the same network. A USB cable works with USB tethering.
+- No shared network: click **Wi-Fi hotspot** in the host app, turn the hotspot on and connect the device to it.
+- With **Encrypted**, pair with the address ending in `.local`: it stays the same on Wi-Fi, cable and hotspot, so you pair once. Some older devices cannot find such names.
 - Allow TCP port 8080 and UDP port 47811 through the computer's firewall.
 - After several wrong PINs, press **New PIN** in the host app.
 - **Let devices connect** is off in the host app: no device can connect until it is on again.
@@ -30,6 +32,7 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 - Use a USB cable or 5 GHz Wi-Fi close to the router.
 - Lower **Resolution** or **Frame rate** in **Menu**, or raise **Quality** if the network allows.
 - **as this screen** under **Resolution** sends no more pixels than the device can show.
+- **Frame rate** goes up to 120, as far as the browser and both screens manage it. The host app can set a highest frame rate and quality for each device.
 
 ## Extend instead of mirror
 On KDE, click **Add virtual monitor** in the host app, then share that monitor. Elsewhere, add one with your system or a virtual display driver.

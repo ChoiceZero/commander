@@ -22,3 +22,5 @@
 1. Connecta dos dispositius o més i col·loca’ls com una sola imatge gran.
 2. A l’aplicació amfitriona, a **Dispositius**, indica columnes × files i prem **Distribueix**. Els dispositius ocupen el seu lloc en l’ordre de la llista, fila a fila.
 3. Per tornar enrere, prem **Imatge sencera a cadascun**.
+
+Si un dispositiu penja inclinat, indica els graus a **Gira**, a **Configuració de pantalla**. Per a un segon mur, posa **Mur de vídeo** a 2 als seus dispositius i tria 2 al costat de **Mur de vídeo**, damunt de la llista. **Comparteix-hi una altra pantalla** li dona la seva pròpia imatge.

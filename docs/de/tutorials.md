@@ -22,3 +22,5 @@
 1. Zwei oder mehr Geräte verbinden und wie ein großes Bild anordnen.
 2. In der Host-App unter **Geräte** Spalten × Zeilen einstellen und **Anordnen** anklicken. Die Geräte nehmen ihre Plätze in der Reihenfolge der Liste ein, Zeile für Zeile.
 3. Zum Zurückkehren **Ganzes Bild auf jedem** anklicken.
+
+Hängt ein Gerät schräg, unter **Anzeigeeinstellungen** bei **Drehen** die Grad eingeben. Für eine zweite Wand bei ihren Geräten **Videowand** auf 2 stellen und über der Liste neben **Videowand** die 2 wählen. **Anderen Bildschirm freigeben** gibt dieser Wand ein eigenes Bild.

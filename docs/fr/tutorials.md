@@ -22,3 +22,5 @@
 1. Connectez au moins deux appareils et disposez-les comme une seule grande image.
 2. Dans l’application hôte, sous **Appareils**, indiquez colonnes × lignes et cliquez sur **Répartir**. Les appareils prennent leur place dans l’ordre de la liste, ligne par ligne.
 3. Pour revenir, cliquez sur **Image entière sur chacun**.
+
+Si un appareil est accroché de travers, indiquez l’angle en degrés sous **Rotation**, dans **Paramètres d’affichage**. Pour un second mur, réglez **Mur d’images** sur 2 pour ses appareils, puis choisissez 2 à côté de **Mur d’images** au-dessus de la liste. **Lui partager un autre écran** lui donne sa propre image.

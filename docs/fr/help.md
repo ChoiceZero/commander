@@ -16,6 +16,8 @@ Quand le clavier à l’écran est ouvert, une barre en haut propose Esc, Tab, C
 
 ## L’appareil ne se connecte pas
 - Les deux doivent être sur le même réseau. Un câble USB fonctionne avec le partage de connexion USB.
+- Sans réseau commun : cliquez sur **Point d’accès Wi-Fi** dans l’application hôte, activez le point d’accès et connectez-y l’appareil.
+- Avec **Chiffré**, associez l’appareil avec l’adresse qui finit par `.local` : elle reste la même en Wi-Fi, par câble et par point d’accès, donc une seule association suffit. Certains anciens appareils ne trouvent pas ces noms.
 - Autorisez le port TCP 8080 et le port UDP 47811 dans le pare-feu de l’ordinateur.
 - Après plusieurs PIN incorrects, appuyez sur **Nouveau PIN** dans l’application hôte.
 - **Autoriser les connexions** est désactivé dans l’application hôte : aucun appareil ne peut se connecter tant qu’il l’est.
@@ -30,6 +32,7 @@ Quand le clavier à l’écran est ouvert, une barre en haut propose Esc, Tab, C
 - Utilisez un câble USB ou le Wi-Fi 5 GHz près du routeur.
 - Réduisez **Résolution** ou **Images/s** dans **Menu**, ou augmentez **Qualité** si le réseau le permet.
 - **comme cet écran** sous **Résolution** n’envoie pas plus de pixels que l’appareil ne peut en afficher.
+- **Images/s** monte jusqu’à 120, selon ce que permettent le navigateur et les deux écrans. L’application hôte peut fixer un maximum d’images/s et de qualité pour chaque appareil.
 
 ## Étendre au lieu de dupliquer
 Sous KDE, cliquez sur **Ajouter un écran virtuel** dans l’application hôte puis partagez cet écran. Ailleurs, ajoutez-en un avec le système ou un pilote d’écran virtuel.

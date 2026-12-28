@@ -64,14 +64,16 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 | Extend / Duplicate | switches between the two, like Win+P (Windows only) |
 | Add virtual monitor | a new monitor to extend onto (KDE only) |
 | Let devices connect | off: nobody new gets in, not even paired devices; those already connected stay. On again when the server restarts |
-| Video wall | splits the picture over the connected devices, in columns × rows |
+| Wi-Fi hotspot | your system's dialog, for when there is no shared network |
+| Video wall | splits the picture over the connected devices, in columns × rows. Up to four walls, each with its own devices and, if you like, its own screen |
 | Stop server | stops the server and closes this window; guests reconnect when it starts again |
 
 Each paired device also has its own **Display settings**:
 
 - **Share another screen with it**, so several devices act as separate monitors.
 - **Allow mouse and touch** and **Allow typing**, each on its own (both off: view only), and which monitor its touch lands on.
-- **Video wall**: the part of the picture it shows (left, top, width, height in %), rotation, flip, brightness and contrast. **Video wall** above the list sets these for you.
+- **Highest frame rate** and **Highest quality**: the most it gets, whatever it asks for.
+- **Video wall**: the part of the picture it shows (left, top, width, height in %), which wall it belongs to, rotation by any angle, flip, brightness and contrast. **Video wall** above the list sets these for you.
 
 ## Guest
 
@@ -114,7 +116,7 @@ With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the p
 | pen | a pen with pressure and tilt, or a mouse |
 | Alt+Shift, or the keys you choose | stop or resume control |
 
-**Menu** (top right) has sound, full screen, disconnect, touchscreen, mouse or trackpad touch, frame rate, quality, resolution (also **as this screen**, which sends no more pixels than the device can show), encoding (H.264, H.265, VP8, VP9, AV1, as far as both sides support them), what the mouse and pen act as, the keys that stop control, turning the picture to fill an upright phone, keeping the screen on, and switches for touch and mouse, and keyboard.
+**Menu** (top right) has sound, full screen, disconnect, touchscreen, mouse or trackpad touch, frame rate (up to 120, as far as the browser and both screens manage it), quality, resolution (also **as this screen**, which sends no more pixels than the device can show), encoding (H.264, H.265, VP8, VP9, AV1, as far as both sides support them), what the mouse and pen act as, the keys that stop control, turning the picture to fill an upright phone, keeping the screen on, and switches for touch and mouse, and keyboard.
 
 ### Lowest latency
 
@@ -125,7 +127,9 @@ With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the p
 
 ### USB cable
 
-Turn on **USB tethering** on the phone (or Personal Hotspot with a cable on iPhone). The host gets a new address, shown in the host app after reopening it, and discovery finds it.
+Turn on **USB tethering** on the phone (or Personal Hotspot with a cable on iPhone). The host gets a new address, which the host app shows by itself, and discovery finds it.
+
+A guest pairs with an address, so a new address means pairing again. To pair once for Wi-Fi, cable and hotspot, run the host with `--encrypt` and use the address ending in `.local`, which is also in the list under the QR code. The host only offers it if the system announces its name (Linux needs Avahi), and older devices may not find it.
 
 ### Build the Android app
 
@@ -179,7 +183,7 @@ Not matched:
 | native iOS app | browser |
 | touch lands on the right monitor by itself | with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
 | chooses hardware or software encoding | the browser decides; you choose the format |
-| direct USB cable connection | USB tethering |
+| direct USB cable connection, which starts by itself | USB tethering, which you turn on at the phone |
 | app store releases (Google, Apple, Microsoft, Amazon) | you build or sideload |
 
 ## Security

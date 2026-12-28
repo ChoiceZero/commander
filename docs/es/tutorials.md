@@ -22,3 +22,5 @@
 1. Conecta dos o más dispositivos y colócalos como una sola imagen grande.
 2. En la aplicación anfitriona, en **Dispositivos**, indica columnas × filas y pulsa **Distribuir**. Los dispositivos ocupan su sitio en el orden de la lista, fila a fila.
 3. Para volver, pulsa **Imagen completa en cada uno**.
+
+Si un dispositivo cuelga inclinado, indica los grados en **Girar**, en **Ajustes de pantalla**. Para un segundo videowall, pon **Videowall** a 2 en sus dispositivos y elige 2 junto a **Videowall**, encima de la lista. **Compartirle otra pantalla** le da su propia imagen.

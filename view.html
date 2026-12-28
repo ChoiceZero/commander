@@ -73,7 +73,7 @@
   <button id="assist" class="ghost" data-i18n="help.about"></button>
   <button id="leave" class="ghost danger" data-i18n="disconnect"></button>
   <label><span data-i18n="guest.touch"></span> <select data-setting="touch"><option value="screen" data-i18n="guest.touch.screen"></option><option value="direct" data-i18n="guest.touch.direct"></option><option value="trackpad" data-i18n="guest.touch.trackpad"></option></select></label>
-  <label><span data-i18n="guest.fps"></span> <select data-setting="fps"><option>60</option><option>30</option><option>15</option></select></label>
+  <label><span data-i18n="guest.fps"></span> <select data-setting="fps"><option>120</option><option>90</option><option>60</option><option>45</option><option>30</option><option>20</option><option>15</option><option>10</option><option>5</option></select></label>
   <label><span data-i18n="guest.quality"></span> <select data-setting="mbps"><option value="40" data-i18n="guest.q.best"></option><option value="20" data-i18n="guest.q.high"></option><option value="8" data-i18n="guest.q.medium"></option><option value="3" data-i18n="guest.q.low"></option></select></label>
   <label><span data-i18n="guest.resolution"></span> <select data-setting="scale"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="fit" data-i18n="guest.fit"></option></select></label>
   <label><span data-i18n="guest.encoding"></span> <select data-setting="codec"><option value="" data-i18n="guest.automatic"></option><option value="H264">H.264</option><option value="VP8">VP8</option><option value="VP9">VP9</option><option value="AV1">AV1</option><option value="H265">H.265</option></select></label>
@@ -109,7 +109,7 @@ let view = { crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, flip: false, brightnes
 
 const say = text => $('status').textContent = text;
 function send(event) {
-  const via = (['move', 'slide', 'stroke'].includes(event.t)) && moves?.readyState === 'open' ? moves : channel;
+  const via = ['move', 'slide', 'stroke'].includes(event.t) && moves?.readyState === 'open' ? moves : channel;
   if (via?.readyState === 'open') via.send(JSON.stringify({ ...event, n: ++sequence }));
 }
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -134,7 +134,9 @@ function layout() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw) return;
   const { crop: c, flip } = view;
-  let { rotate } = view, turned = rotate % 180 !== 0;
+  // The part shown is upright to the nearest quarter turn. A device hung at an angle adds the rest.
+  let { rotate } = view, turned = Math.round(rotate / 90) % 2 !== 0;
+  const tilted = rotate % 90 !== 0;
   // A wide picture on an upright phone, or the other way round, may turn to fill it.
   if (prefs.turn && ((vw * c.w > vh * c.h) !== turned) !== (innerWidth > innerHeight)) {
     rotate = (rotate + 90) % 360;
@@ -143,14 +145,15 @@ function layout() {
   const scale = Math.min(innerWidth / (turned ? vh * c.h : vw * c.w), innerHeight / (turned ? vw * c.w : vh * c.h));
   const width = vw * scale, height = vh * scale;
   const centreX = (c.x + c.w / 2) * width, centreY = (c.y + c.h / 2) * height;
-  shape = { width, height, c, rotate, flip };
+  // Tilted, the screen's corners reach past that part, so show and allow the picture around it.
+  shape = { width, height, c, rotate, flip, reach: tilted ? { x: 0, y: 0, w: 1, h: 1 } : c };
   Object.assign(video.style, {
     width: width + 'px', height: height + 'px',
     left: innerWidth / 2 - centreX + 'px', top: innerHeight / 2 - centreY + 'px',
     transformOrigin: `${centreX}px ${centreY}px`,
     transform: rotate || flip ? `rotate(${rotate}deg) scaleX(${flip ? -1 : 1})` : '',
     // Set only when needed: even a no-op filter or clip makes the browser redraw every frame.
-    clipPath: c.w < 1 || c.h < 1
+    clipPath: !tilted && (c.w < 1 || c.h < 1)
       ? `inset(${c.y * 100}% ${Math.max(0, 1 - c.x - c.w) * 100}% ${Math.max(0, 1 - c.y - c.h) * 100}% ${c.x * 100}%)` : '',
     filter: view.brightness || view.contrast
       ? `brightness(${1 + view.brightness / 100}) contrast(${1 + view.contrast / 100})` : '',
@@ -166,7 +169,7 @@ function delta(dx, dy) {
   return { x: (shape.flip ? -x : x) / shape.width, y: y / shape.height };
 }
 const limit = (v, low, size) => Math.max(low, Math.min(low + size, v));
-const inside = p => ({ x: limit(p.x, shape.c.x, shape.c.w), y: limit(p.y, shape.c.y, shape.c.h) });
+const inside = p => ({ x: limit(p.x, shape.reach.x, shape.reach.w), y: limit(p.y, shape.reach.y, shape.reach.h) });
 function point(e) {
   if (!shape) return { x: 0.5, y: 0.5 };
   const d = delta(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2);

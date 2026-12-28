@@ -22,3 +22,5 @@
 1. Connect two or more devices and lay them out as one large picture.
 2. In the host app, under **Devices**, set columns × rows and click **Arrange**. Devices take their places in the order of the list, row by row.
 3. To go back, click **Whole picture on each**.
+
+A device that hangs at an angle: set its **Rotate** in degrees under **Display settings**. For a second wall, set **Video wall** to 2 for its devices, then pick 2 next to **Video wall** above the list. **Share another screen with it** gives that wall its own picture.

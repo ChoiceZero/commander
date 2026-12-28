@@ -133,6 +133,15 @@ assert call("/icon.svg")[1].startswith(b"<svg ")
 address = srv.addresses()[0]
 assert call(f"/qr.svg?key={srv.host_key}&address={address}")[1].startswith(b"<svg ")
 assert call(f"/qr.svg?key=x&address={address}")[0] == 404
+real_lookup, socket.gethostbyname = socket.gethostbyname, lambda name: "192.168.1.5"
+srv.find_name()
+name = srv.local_name
+assert name.endswith(".local") and srv.addresses()[-1] == name
+assert call(f"/qr.svg?key={srv.host_key}&address={name}")[1].startswith(b"<svg ")
+srv.local_name, socket.gethostbyname = None, lambda name: "127.0.1.1"
+srv.find_name()  # a name only this computer knows helps nobody
+assert not srv.local_name
+socket.gethostbyname = real_lookup
 assert call(f"/qr.svg?key={srv.host_key}&address=evil.example")[0] == 404
 assert call(f"/qr.svg?key={srv.host_key}&address={address}", headers={"Host": "evil.example"})[0] == 404
 assert srv.pairing_link("192.0.2.1") == f"http://192.0.2.1:{srv.server_address[1]}/#pin={srv.pin}"
@@ -581,10 +590,10 @@ assert.deepEqual(['0.0.0', '0.0.1', '0.0.2-beta.1', '0.0.2-nightly.1'].map(offer
 const assert = require('assert');
 const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
 const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
-for (const good of [file({ prefs: '{"fps":"30","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1' })),
+for (const good of [file({ prefs: '{"fps":"120","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1', rotate: 12.5, wall: 2, fps: 30, mbps: 5 })),
   file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
 for (const bad of ['', '[]', file({ prefs: '{"fps":"1e9"}' }), file({ prefs: '{"other":1}' }), file({ prefs: '[]' }), file({ lang: 'constructor' }),
-  file(device({ width: 0 })), file(device({ left: '50' })), file(device({ constructor: 1 })), file({ token: 'x' }),
+  file(device({ width: 0 })), file(device({ left: '50' })), file(device({ rotate: 360 })), file(device({ wall: 5 })), file(device({ fps: 1 })), file(device({ constructor: 1 })), file({ token: 'x' }),
   file({}, { auto: 'yes' }), file({}, { lang: 'xx' }), file({}, { address: 'a'.repeat(301) })]) assert.equal(parseImport(bad), 'data.invalid', bad);"""], check=True)
 
 # release versions

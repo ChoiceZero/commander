@@ -84,6 +84,10 @@ class Server(ThreadingHTTPServer):
         self.host_key = secrets.token_urlsafe(24)
         self.changed = threading.Condition()  # guards everything below
         self.stopping = False
+        self.local_name = None
+        # Only with encryption: elsewhere another computer may use this name, and the certificate gives it away.
+        if tls:
+            threading.Thread(target=self.find_name, daemon=True).start()
         self.open = True  # False: only devices that are here already may (re)connect
         self.version = 0
         self.epoch = 0  # a new value makes the host page start a fresh video connection
@@ -154,10 +158,21 @@ class Server(ThreadingHTTPServer):
             self.set_state(session, "forgotten")
         self.bump()
 
+    def find_name(self):
+        """A name like pc.local stays the same on every network, so a guest that used it stays paired on all.
+        Not every system announces one, and asking can take seconds."""
+        name = socket.gethostname().split(".")[0].lower() + ".local"
+        try:
+            if not socket.gethostbyname(name).startswith("127."):
+                self.local_name = name
+        except (OSError, UnicodeError):
+            pass
+
     def addresses(self):
         """Where guests can reach this computer, the usual network first."""
         current = lan_address()  # not the one from start-up: the network may have changed
-        return sorted(lan_addresses() or [current], key=lambda ip: ip != current)
+        found = sorted(lan_addresses() or [current], key=lambda ip: ip != current)
+        return found + [self.local_name] if self.local_name else found
 
     def pairing_link(self, ip):
         """What the QR code holds. After "#", so the PIN is never sent as part of a request."""
@@ -346,8 +361,8 @@ class Handler(BaseHTTPRequestHandler):
             subprocess.Popen(["DisplaySwitch.exe", "/" + data["mode"]])
         elif action == "quit":
             threading.Thread(target=server.shutdown).start()
-        elif action == "settings":
-            if not open_display_settings():
+        elif action in ("settings", "hotspot"):
+            if not open_settings(action):
                 return 409, {"code": "err.settings"}
         elif action == "monitor":
             monitor = start_virtual_monitor(str(data["size"]), len(server.monitors) + 1)
@@ -594,12 +609,18 @@ def start_audio_source():
         return None
 
 
-def open_display_settings():
-    """Extend, duplicate, arrangement and primary display are the operating system's settings."""
+def open_settings(action):
+    """Extend, duplicate, arrangement, primary display and the Wi-Fi hotspot are the operating system's settings."""
+    display = action == "settings"
     if sys.platform == "win32":
-        os.startfile("ms-settings:display")
+        os.startfile("ms-settings:display" if display else "ms-settings:network-mobilehotspot")
         return True
-    for command in (["kcmshell6", "kcm_kscreen"], ["gnome-control-center", "display"]):
+    for command in (["kcmshell6", "kcm_kscreen" if display else "kcm_networkmanagement"],
+                    ["gnome-control-center", "display" if display else "wifi"],
+                    ["open", "x-apple.systempreferences:com.apple."
+                     + ("Displays-Settings" if display else "Sharing-Settings") + ".extension"]):
+        if command[0] == "open" and sys.platform != "darwin":  # on Linux, another program
+            continue
         if shutil.which(command[0]):
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True

@@ -16,6 +16,8 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 
 ## El dispositivo no se conecta
 - Los dos deben estar en la misma red. Un cable USB funciona con la conexión compartida por USB.
+- Sin red común: pulsa **Punto de acceso Wi-Fi** en la aplicación anfitriona, activa el punto de acceso y conecta el dispositivo a él.
+- Con **Cifrado**, empareja con la dirección que acaba en `.local`: es la misma por Wi-Fi, cable y punto de acceso, así que solo emparejas una vez. Algunos dispositivos antiguos no encuentran esos nombres.
 - Permite el puerto TCP 8080 y el puerto UDP 47811 en el cortafuegos del ordenador.
 - Tras varios PIN incorrectos, pulsa **Nuevo PIN** en la aplicación anfitriona.
 - **Permitir que se conecten dispositivos** está desactivado en la aplicación anfitriona: ningún dispositivo puede conectarse hasta activarlo.
@@ -30,6 +32,7 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 - Usa un cable USB o Wi-Fi de 5 GHz cerca del router.
 - Baja **Resolución** o **Fotogramas** en **Menú**, o sube **Calidad** si la red lo permite.
 - **como esta pantalla** en **Resolución** no envía más píxeles de los que el dispositivo puede mostrar.
+- **Fotogramas** llega a 120, hasta donde lo permitan el navegador y las dos pantallas. La aplicación anfitriona puede fijar los fotogramas y la calidad máximos de cada dispositivo.
 
 ## Ampliar en vez de duplicar
 En KDE, pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor. En otros sistemas, añade uno con el sistema o con un controlador de pantalla virtual.
