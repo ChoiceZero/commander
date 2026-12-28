@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' version '9.5.3' }
+
+// The same local key as the classic app. Android only updates an app signed with the same key.
+def key = file(System.getenv('KEYSTORE') ?: "${System.getProperty('user.home')}/.commander/android.keystore")
+
+android {
+    namespace 'dev.commander.guest'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.commander.guest.modern'  // installs beside the classic app
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    // The icon and notification drawings are the classic app's own.
+    sourceSets.main.res.srcDirs += '../android/res'
+    signingConfigs {
+        local {
+            storeFile key
+            storePassword 'commander'
+            keyAlias 'commander'
+            keyPassword 'commander'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (key.exists()) signingConfig signingConfigs.local
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.material:material:1.14.0'
+    // The camera scanner. Works without Google Play services, unlike Google's own code scanner.
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    testImplementation 'junit:junit:4.13.2'
+}

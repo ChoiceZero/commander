@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commander host</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/theme.css">
+<style>
+  header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+           padding: .6rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border); }
+  main { max-width: 44rem; margin: 0 auto; padding: 0 1rem 2rem; }
+  .card > * { padding: .75rem 1rem; margin: 0; }
+  .card > * + * { border-top: 1px solid var(--border); }
+  .field { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .big { font-size: 1.15rem; font-weight: 600; }
+  #pin { letter-spacing: .12em; }
+  #fingerprint { display: block; font-size: .72rem; margin-top: .25rem; }
+  #devices { list-style: none; padding: 0; margin: 0; border-top: 0; }
+  #devices:empty { display: none; }
+  li + li { border-top: 1px solid var(--border); }
+  li { padding: .75rem 1rem; }
+  .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .who b { font-weight: 500; }
+  details > summary { cursor: pointer; color: var(--muted); margin-top: .4rem; }
+  details > summary:hover { color: var(--fg); }
+  fieldset { border: 0; margin: 0; padding: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; }
+  fieldset label { display: flex; align-items: center; gap: .4rem; }
+  fieldset strong { flex-basis: 100%; font-weight: 500; font-size: .8rem; color: var(--muted); }
+  input[type=number] { width: 4.5rem; }
+  #size { width: 7.5rem; }
+  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+  .connect > * + * { border: 0; padding: .75rem 1rem; }  /* side by side, not stacked rows */
+  .connect > div { flex: 1; min-width: 14rem; }
+  .connect figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+  .connect img { border-radius: var(--radius); }
+  #peek > summary { padding: 0; margin: 0; }
+  video { display: block; width: 100%; margin-top: .75rem; border-radius: var(--radius); }
+</style>
+<header>
+  <div class="brand"><i aria-hidden="true"></i><h1>Commander</h1></div>
+  <span id="status" class="badge" role="status">Not sharing.</span>
+</header>
+<main>
+  <h2>Connect a device</h2>
+  <div class="card connect">
+    <figure>
+      <img id="qr" alt="QR code that pairs a device" width="196" height="196" hidden>
+      <figcaption id="caption" class="muted"></figcaption>
+      <select id="address" aria-label="Network the code is for" hidden></select>
+    </figure>
+    <div>
+      <p class="field"><span class="muted">Guest address</span><code id="urls" class="big"></code></p>
+      <p class="field"><span class="muted">PIN</span><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost">New PIN</button></span></p>
+      <p id="encryption" class="muted"></p>
+      <p id="input" class="muted"></p>
+    </div>
+  </div>
+  <h2>Screen</h2>
+  <div class="card">
+    <p class="row">
+      <button id="share" class="primary">Share a screen</button>
+      <button id="stop">Stop sharing</button>
+      <label><input type="checkbox" id="sound"> Send sound</label>
+    </p>
+    <p class="field">
+      <label for="screen" class="muted">Touch lands on</label>
+      <span class="row"><select id="screen"><option value="">whole desktop</option></select><button id="list">List screens</button></span>
+    </p>
+    <details id="peek"><summary>Preview</summary><video id="preview" autoplay muted playsinline></video></details>
+  </div>
+  <h2>Devices</h2>
+  <div class="card">
+    <p id="empty" class="muted">No devices yet.</p>
+    <ul id="devices" aria-live="polite"></ul>
+  </div>
+  <h2>Server</h2>
+  <div class="card">
+    <p class="row">
+      <button data-admin="settings">Display settings</button>
+      <span id="virtual" class="row"><input id="size" value="1920x1080" aria-label="Virtual monitor size">
+        <button id="monitor">Add virtual monitor</button></span>
+      <button data-admin="quit" class="ghost danger" style="margin-left: auto">Stop server</button>
+    </p>
+  </div>
+</main>
+<script>
+const config = __CONFIG__;
+const $ = id => document.getElementById(id);
+// The code carries the address and the PIN, so it is redrawn whenever either changes.
+function showCode() {
+  const ip = $('address').value, pin = $('pin').textContent;
+  $('qr').hidden = !ip || !pin;
+  $('caption').textContent = ip ? 'Scan to pair a phone or tablet' : 'Connect to a network to pair';
+  if ($('qr').hidden) return;
+  const source = `/qr.svg?key=${config.key}&address=${ip}&pin=${pin}`;
+  if ($('qr').getAttribute('src') !== source) $('qr').src = source;
+}
+function showAddresses(found) {
+  const online = found.filter(ip => !ip.startsWith('127.'));  // no phone can reach those
+  const places = online.map(ip => `${ip}:${config.port}`);
+  $('urls').textContent = places.join('  or  ') || 'No network';
+  const chosen = $('address').value;
+  if (online.join() !== [...$('address').options].map(o => o.value).join()) {
+    $('address').replaceChildren(...online.map((ip, i) => new Option(places[i], ip)));
+    if (online.includes(chosen)) $('address').value = chosen;
+  }
+  $('address').hidden = online.length < 2;
+  showCode();
+}
+$('address').onchange = showCode;
+showAddresses(config.addresses);
+$('input').textContent = config.input;
+$('virtual').hidden = !config.virtual;
+$('encryption').textContent = config.fingerprint
+  ? 'Encrypted. Guests can type. Certificate fingerprint: '
+  : 'Not encrypted: guests cannot type. Start with --encrypt to change that.';
+if (config.fingerprint) {
+  const code = document.createElement('code');
+  code.id = 'fingerprint';
+  code.textContent = config.fingerprint.match(/../g).join(':');
+  $('encryption').append(code);
+}
+
+const headers = { 'X-Key': config.key, 'Content-Type': 'application/json' };
+const post = (path, data) => fetch(path, { method: 'POST', headers, body: JSON.stringify(data) });
+const say = text => { $('status').textContent = text; $('status').dataset.state = ''; };
+async function admin(data) {
+  const response = await post('/admin', data);
+  if (!response.ok) say((await response.json()).error || 'That did not work.');
+  return response.ok;
+}
+
+const peers = new Map();  // device id -> { pc, channel, epoch, offer, answered, release }
+const own = new Map();    // device id -> a screen shared only with that device
+const sizes = new Map();  // device id -> "WIDTHxHEIGHT" of its screen
+let stream = null, devices = [], details = null;
+const source = id => own.get(id) || stream;
+
+// ---- per device settings, kept in this browser ----
+const DEFAULTS = { screen: '', control: true, left: 0, top: 0, width: 100, height: 100,
+                   rotate: 0, flip: false, brightness: 0, contrast: 0 };
+const settings = id => ({ ...DEFAULTS, ...JSON.parse(localStorage.getItem('device:' + id) || '{}') });
+function change(id, values) {
+  localStorage.setItem('device:' + id, JSON.stringify({ ...settings(id), ...values }));
+  sendView(id);
+}
+function sendView(id) {
+  const channel = peers.get(id)?.channel, s = settings(id);
+  if (channel?.readyState !== 'open') return;
+  channel.send(JSON.stringify({ t: 'view', rotate: s.rotate, flip: s.flip, brightness: s.brightness,
+    contrast: s.contrast, crop: { x: s.left / 100, y: s.top / 100, w: s.width / 100, h: s.height / 100 } }));
+}
+
+function status() {
+  const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
+  say(stream || own.size ? `Sharing. Connected devices: ${live}` : 'Not sharing.');
+  $('status').dataset.state = stream || own.size ? 'connected' : '';
+}
+
+// Map a point on the shared picture to a point on the whole desktop (both 0..1).
+// shortcut: assumes monitors use the same scaling, convert per-monitor DPI if touch lands off-target
+function toDesktop(e, id) {
+  const choice = settings(id).screen !== '' ? settings(id).screen : $('screen').value;
+  const picked = choice !== '' && details?.screens[choice];
+  if (!picked || e.x === undefined) return e;
+  const all = details.screens;
+  const left = Math.min(...all.map(s => s.left)), top = Math.min(...all.map(s => s.top));
+  const width = Math.max(...all.map(s => s.left + s.width)) - left;
+  const height = Math.max(...all.map(s => s.top + s.height)) - top;
+  return { ...e, x: (picked.left - left + e.x * picked.width) / width,
+                 y: (picked.top - top + e.y * picked.height) / height };
+}
+
+// Input goes to the server over one socket, which keeps events in order.
+let wire;
+function connectWire() {
+  wire = new WebSocket(`ws://${location.host}/input?key=${config.key}`);
+  wire.onclose = () => setTimeout(connectWire, 1000);
+}
+connectWire();
+const inject = event => wire.readyState === WebSocket.OPEN && wire.send(JSON.stringify(event));
+
+function drop(id) {
+  const peer = peers.get(id);
+  if (!peer) return;
+  peers.delete(id);
+  peer.release();
+  peer.pc.close();
+}
+
+// The guest's quality settings. Chrome rejects overlapping changes, so they queue up.
+function tune(pc, { fps, mbps, scale, hidden }) {
+  pc.tuning = (pc.tuning || Promise.resolve()).then(() => {
+    const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+    if (!sender) return;
+    const params = sender.getParameters();
+    params.degradationPreference = 'maintain-resolution';
+    if (params.encodings?.length) Object.assign(params.encodings[0], {
+      priority: 'high', networkPriority: 'high',  // marks the packets, so Wi-Fi sends them first
+      active: !hidden,  // nobody sees a hidden guest: send it no video (sound continues)
+      maxBitrate: Math.min(100, Math.max(1, mbps)) * 1e6,
+      maxFramerate: Math.min(120, Math.max(5, fps)),
+      scaleResolutionDownBy: Math.min(4, Math.max(1, 1 / scale)),
+    });
+    return sender.setParameters(params);
+  }).catch(console.error);
+}
+
+async function offer({ id, epoch }) {
+  const pc = new RTCPeerConnection();
+  const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
+  const release = () => {
+    for (const e of held.values()) inject(e.t === 'key' || e.t === 'touch' ? { ...e, down: false } : { ...e, t: 'up' });
+    held.clear();
+  };
+  const peer = { pc, epoch, offer: Math.random().toString(36).slice(2), answered: false, release };
+  peers.set(id, peer);
+  const channel = peer.channel = pc.createDataChannel('input', { priority: 'high' });
+  // Pointer moves get their own channel that never resends: a late position is worthless,
+  // and waiting for it would hold back the newer ones.
+  const moves = pc.createDataChannel('moves', { ordered: false, maxRetransmits: 0, priority: 'high' });
+  let newest = 0;  // to ignore a move that arrives after something sent later
+  channel.onopen = () => sendView(id);
+  channel.onmessage = moves.onmessage = ({ data }) => {
+    if (peers.get(id) !== peer) return;  // disconnected: ignore anything still in flight
+    const message = JSON.parse(data);
+    if (message.t === 'config') {
+      tune(pc, message);
+      sizes.set(id, `${message.width | 0}x${message.height | 0}`);
+      return;
+    }
+    if (!settings(id).control) return;
+    if (message.n < newest && (message.t === 'move' || message.t === 'slide')) return;
+    if (message.n > newest) newest = message.n;
+    const e = toDesktop(message, id);
+    if (e.t === 'down') held.set('b' + e.b, e);
+    if (e.t === 'up') held.delete('b' + e.b);
+    if (e.t === 'key') e.down ? held.set(e.code, e) : held.delete(e.code);
+    if (e.t === 'touch') e.down ? held.set('f' + e.i, e) : held.delete('f' + e.i);
+    if (e.t === 'slide' && held.has('f' + e.i)) Object.assign(held.get('f' + e.i), { x: e.x, y: e.y });
+    inject(e);
+  };
+  channel.onclose = release;
+  pc.onconnectionstatechange = () => {
+    if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) release();
+    status();
+  };
+  // Sound goes in a stream of its own: in the same one, the guest would delay video to lip-sync it.
+  const video = source(id);
+  for (const track of video.getTracks())
+    pc.addTrack(track, track.kind === 'audio' ? new MediaStream([track]) : video);
+  await pc.setLocalDescription();
+  await new Promise(done => {
+    if (pc.iceGatheringState === 'complete') return done();
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && done();
+    setTimeout(done, 2000);
+  });
+  if (peers.get(id) === peer) await post('/offer', { to: id, offer: peer.offer, sdp: pc.localDescription.sdp });
+}
+
+// Make the video connections match what the server says.
+function reconcile() {
+  const wanted = new Map(devices.filter(d => d.state === 'connected').map(d => [d.id, d]));
+  for (const [id, peer] of peers) if (!source(id) || wanted.get(id)?.epoch !== peer.epoch) drop(id);
+  for (const device of wanted.values()) {
+    if (!source(device.id)) continue;
+    const peer = peers.get(device.id);
+    if (!peer) offer(device).catch(console.error);
+    else if (!peer.answered && device.answer?.offer === peer.offer) {
+      peer.answered = true;
+      peer.pc.setRemoteDescription({ type: 'answer', sdp: device.answer.sdp }).catch(console.error);
+    }
+  }
+  status();
+}
+
+// ---- device list ----
+const LABELS = { pending: 'wants to pair', connected: 'connected', disconnected: 'disconnected', offline: 'offline' };
+const ACTIONS = { pending: ['accept', 'reject'], connected: ['disconnect'], disconnected: ['connect'], offline: [] };
+const open = new Set();  // devices whose settings are expanded
+let shown = '';
+
+const element = (tag, properties = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+};
+
+function deviceSettings(device) {
+  const { id } = device, s = settings(id);
+  const field = (label, input) => element('label', {}, label + ' ', input);
+  const number = (key, min, max) => element('input', { type: 'number', min, max, value: s[key],
+    onchange: e => change(id, { [key]: Math.min(max, Math.max(min, Number(e.target.value) || 0)) }) });
+  const check = key => element('input', { type: 'checkbox', checked: s[key],
+    onchange: e => change(id, { [key]: e.target.checked }) });
+  const select = (key, options, value = Number) => element('select', {
+    onchange: e => change(id, { [key]: value(e.target.value) }) },
+    ...options.map(([v, text]) => new Option(text, v, false, String(s[key]) === String(v))));
+  const screens = [['', 'same as above'], ...(details?.screens || []).map((screen, i) => [i, screen.label || 'Screen ' + (i + 1)])];
+  return element('fieldset', {},
+    element('button', { textContent: own.has(id) ? 'Change its screen' : 'Share another screen with it',
+      onclick: () => shareWith(id) }),
+    ...(own.has(id) ? [element('button', { textContent: 'Use the main screen', onclick: () => unshare(id) })] : []),
+    ...(config.virtual && sizes.has(id) ? [element('button', {
+      textContent: `Add a ${sizes.get(id)} virtual monitor`,
+      onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : []),
+    field('Allow control', check('control')),
+    field('Touch lands on', select('screen', screens, String)),
+    element('strong', { textContent: 'Video wall, % of the picture:' }),
+    field('left', number('left', 0, 99)), field('top', number('top', 0, 99)),
+    field('width', number('width', 1, 100)), field('height', number('height', 1, 100)),
+    field('Rotate', select('rotate', [[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']])),
+    field('Flip', check('flip')),
+    field('Brightness', number('brightness', -50, 50)), field('Contrast', number('contrast', -50, 50)));
+}
+
+function render() {
+  const next = JSON.stringify([devices.map(d => [d.id, d.name, d.state, d.paired, d.ip, own.has(d.id), sizes.get(d.id)]),
+    details?.screens.length]);
+  if (next === shown) return;  // rebuilding would take keyboard focus away
+  shown = next;
+  $('empty').hidden = devices.length > 0;
+  $('devices').replaceChildren(...devices.map(device => {
+    // textContent, never innerHTML: the name comes from the other device
+    const state = element('span', { className: 'badge', textContent: LABELS[device.state] });
+    state.dataset.state = device.state;
+    const label = element('span', { className: 'who' }, element('b', { textContent: device.name }), state,
+      element('small', { className: 'muted mono', textContent: device.ip || '' }));
+    const buttons = [...ACTIONS[device.state], ...(device.paired ? ['forget'] : [])].map(action => {
+      const button = element('button', { textContent: action[0].toUpperCase() + action.slice(1),
+        className: { accept: 'primary', forget: 'ghost danger' }[action] || '',
+        onclick: () => post('/control', { action, id: device.id }) });
+      button.setAttribute('aria-label', `${button.textContent} ${device.name}`);
+      return button;
+    });
+    const item = element('li', {}, element('div', { className: 'row' }, label, ...buttons));
+    if (device.paired) {
+      const panel = element('details', { open: open.has(device.id) },
+        element('summary', { textContent: 'Display settings' }), deviceSettings(device));
+      panel.ontoggle = () => panel.open ? open.add(device.id) : open.delete(device.id);
+      item.append(panel);
+    }
+    return item;
+  }));
+  const asking = devices.filter(d => d.state === 'pending').length;
+  document.title = asking ? `(${asking}) Commander host` : 'Commander host';
+}
+
+// A long poll, not a timer: browsers slow timers down in background windows.
+async function watch() {
+  let version = -1;
+  for (;;) {
+    try {
+      const response = await fetch(`/devices?since=${version}`, { headers });
+      if (response.status === 403 || response.status === 404) {
+        stop();
+        return say('Server restarted. Close this window.');
+      }
+      let pin, stopping, addresses;
+      ({ version, devices, pin, stopping, addresses } = await response.json());
+      if (stopping) {
+        stop();
+        say('Server stopped.');
+        return window.close();
+      }
+      $('pin').textContent = pin;
+      showAddresses(addresses);
+      render();
+      reconcile();
+    } catch (error) {
+      console.error(error);
+      say('Server not running.');
+      await new Promise(done => setTimeout(done, 2000));
+    }
+  }
+}
+
+// ---- capture ----
+async function soundTrack() {
+  if (!await admin({ action: 'audio' })) return null;
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  // Device names are only visible after the page was allowed to use a microphone once.
+  (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop());
+  const found = (await navigator.mediaDevices.enumerateDevices())
+    .find(d => d.kind === 'audioinput' && /CommanderAudio/i.test(d.label));
+  if (!found) return null;
+  const media = await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: found.deviceId } } });
+  return media.getAudioTracks()[0];
+}
+
+async function capture() {
+  const sound = $('sound').checked;
+  let media;
+  try {
+    media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 60 }, audio: sound && !config.linux });
+  } catch (error) {
+    say(`Could not share: ${error.message}`);
+    return null;
+  }
+  media.getVideoTracks()[0].contentHint = 'detail';
+  if (sound && config.linux) {
+    const track = await soundTrack().catch(console.error);
+    if (track) media.addTrack(track);
+  }
+  if (sound && !media.getAudioTracks().length) say('Sharing without sound.');
+  return media;
+}
+
+const end = media => media?.getTracks().forEach(track => track.stop());
+// New tracks need a new offer, so the affected connections are simply made again.
+function restart(ids = [...peers.keys()]) { ids.forEach(drop); render(); reconcile(); }
+
+async function shareWith(id) {
+  const media = await capture();
+  if (!media) return;
+  end(own.get(id));
+  own.set(id, media);
+  media.getVideoTracks()[0].onended = () => unshare(id);
+  restart([id]);
+}
+function unshare(id) {
+  end(own.get(id));
+  own.delete(id);
+  restart([id]);
+}
+// The preview only runs while it is open.
+const preview = () => { $('preview').srcObject = $('peek').open ? stream : null; };
+$('peek').ontoggle = preview;
+
+function stop() {
+  end(stream);
+  own.forEach(end);
+  own.clear();
+  stream = null;
+  preview();
+  restart();
+}
+
+$('stop').onclick = stop;
+$('share').onclick = async () => {
+  const media = await capture();
+  if (!media) return;
+  end(stream);
+  stream = media;
+  media.getVideoTracks()[0].onended = () => { end(stream); stream = null; preview(); restart(); };
+  preview();
+  restart([...peers.keys()].filter(id => !own.has(id)));
+};
+
+$('list').onclick = async () => {
+  if (!window.getScreenDetails) return say('This browser cannot list screens. Use Chrome or Edge.');
+  try {
+    details = await window.getScreenDetails();
+  } catch (error) {
+    return say(`Could not list screens: ${error.message}`);
+  }
+  $('screen').replaceChildren(new Option('whole desktop', ''), ...details.screens.map((s, i) =>
+    new Option(`${s.label || 'Screen ' + (i + 1)} (${s.width}×${s.height} at ${s.left},${s.top})`, i)));
+  render();
+};
+
+$('newpin').onclick = () => admin({ action: 'newpin' });
+$('monitor').onclick = () => admin({ action: 'monitor', size: $('size').value });
+for (const button of document.querySelectorAll('[data-admin]'))
+  button.onclick = () => admin({ action: button.dataset.admin });
+
+watch();
+</script>
+</html>
