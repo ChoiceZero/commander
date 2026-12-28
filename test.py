@@ -314,6 +314,15 @@ else:
                           capture_output=True, check=True).stdout
     assert guest_app.spki_hash(der) == base64.b64encode(hashlib.sha256(spki).digest()).decode()
     srv.shutdown()
+# an AppImage starts again through its own file, not the mount that goes away; another's variables are ignored
+os.environ.update(APPIMAGE="/apps/Commander-Guest.AppImage", APPDIR=str(Path(sys.executable).parent))
+assert commander.program() == sys.executable  # from source
+sys.frozen = True
+assert commander.command("guest") == ["/apps/Commander-Guest.AppImage", "guest"]
+os.environ["APPDIR"] = "/tmp/.mount_someone-else"
+assert commander.program() == sys.executable
+del sys.frozen, os.environ["APPIMAGE"], os.environ["APPDIR"]
+
 # languages: every one has every key, with the same placeholders
 tables = bundle.strings()
 assert set(tables) == {"en", "es", "ca", "fr", "de"}

@@ -26,22 +26,25 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Install Tk
+      - name: Install Tk and rpmbuild
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libtk8.6
+        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm
       - name: Test
         run: python test.py
-      - name: Build the standalone app and start it
+      - name: Build the standalone apps and start them
         shell: bash
         run: |
           python -m pip install pyinstaller==6.22.3
           python .github/scripts/package.py
           case "$RUNNER_OS" in
-            Windows) app=dist/Commander.exe ;;
-            macOS) app=dist/Commander.app/Contents/MacOS/Commander ;;
-            *) app=dist/Commander ;;
+            Windows) app=dist/Commander.exe guest=dist/Commander-Guest.exe ;;
+            macOS) app=dist/Commander.app/Contents/MacOS/Commander
+              guest=dist/Commander-Guest.app/Contents/MacOS/Commander-Guest ;;
+            *) app=dist/Commander guest=dist/Commander-Guest ;;
           esac
           python .github/scripts/smoke.py "$app"
+          "$guest" --check
+          if [ "$RUNNER_OS" = Linux ]; then python .github/scripts/linux_packages.py packages; fi
 
   android:
     runs-on: ubuntu-latest

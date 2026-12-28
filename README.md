@@ -15,10 +15,13 @@ Files are on the [releases page](https://github.com/ChoiceZero/commander/release
 | Windows (x64, ARM64) | `Commander-…-windows-….exe` | Unsigned for now: SmartScreen warns. **More info**, then **Run anyway**. |
 | macOS (Apple silicon `arm64`, Intel `x64`) | `Commander-…-macos-….zip` | Unsigned: after the first refused start, **System Settings → Privacy & Security → Open Anyway**. |
 | Linux (x64, ARM64) | `Commander-…-linux-….tar.gz` | Extract and run `./Commander`. |
+| Guest only, Windows | `Commander-Guest-…-windows-….exe` | As the Windows host above. |
+| Guest only, macOS | `Commander-Guest-…-macos-….zip` | As the macOS host above. |
+| Guest only, Linux | `Commander-Guest-…-linux-….deb`, `.rpm`, `.AppImage` or `.tar.gz` | `sudo apt install ./file.deb`, `sudo dnf install ./file.rpm`, or `chmod +x file.AppImage` and run it. |
 | Android, classic | `commander-guest-…-android.apk` | Allow installing from this source. |
 | Android, Material 3 | `commander-guest-m3-…-android.apk` | The same. |
 
-The desktop app opens the server window, which also has a button for the guest window. `Commander guest` and `Commander server` start those directly. On Windows, **Encrypted** needs the `openssl` program on `PATH` (it comes with Git); untick it otherwise.
+The desktop app opens the server window, which also has a button for the guest window. `Commander guest` and `Commander server` start those directly. A computer that only shows another's screen needs just the guest download. On Windows, **Encrypted** needs the `openssl` program on `PATH` (it comes with Git); untick it otherwise.
 
 ## Host
 
@@ -72,7 +75,7 @@ Pick a found host, or type the guest address shown in the host app. The first ti
 **Or scan the QR code** in the host app, which holds the address and PIN; you still accept the request on the host. A phone's camera app opens it in the browser (with `--encrypt` the browser first warns about the host's own certificate). The Material 3 Android app has its own **Scan** button: the code also carries the certificate fingerprint, so it connects without asking you to compare it. The classic Android app and `guest.py` cannot scan.
 
 - **Android:** install `android/commander-guest.apk` (see below). Android asks you to allow installing from this source. Keep Android System WebView up to date: with a very old one (version 83 on Android 11) the app connects but shows no picture.
-- **Windows and Linux:** `python3 guest.py`. Needs this folder, Tk (Debian/Ubuntu: `python3-tk`) and Chrome, Chromium or Edge.
+- **Windows, Linux and macOS:** download the guest app (above), or run `python3 guest.py`, which needs this folder and Tk (Debian/Ubuntu: `python3-tk`). Both need Chrome, Chromium or Edge.
 - **Anything else, including iOS:** open `http://<guest address>` in a browser. With `--encrypt` the browser warns about the host's own certificate; compare its fingerprint with the host app before accepting.
 
 | Pairing | Connected | Menu |
@@ -84,7 +87,7 @@ Pick a found host, or type the guest address shown in the host app. The first ti
 A guest that is hidden or minimized stays connected. The host pauses its video, sound keeps playing, and the picture returns at once.
 
 - **Android:** **Stay connected in background** (on by default) shows a notification with a **Disconnect** button. Swiping the app away disconnects.
-- **Windows and Linux:** with **Stay connected in background** ticked, closing the guest control window only minimizes it.
+- **Windows, Linux and macOS:** with **Stay connected in background** ticked, closing the guest control window only minimizes it.
 
 Both guest apps can connect automatically and remember the host's certificate the first time, warning if it changes.
 

@@ -76,9 +76,9 @@ def notices():
         for name, path in parts) + "\n", encoding="utf-8")
 
 
-def build():
+def build(name="Commander", script="commander.py"):
     mac = sys.platform == "darwin"
-    options = ["--noconfirm", "--clean", "--name", "Commander", "--paths", str(ROOT), "--specpath", str(BUILD),
+    options = ["--noconfirm", "--clean", "--name", name, "--paths", str(ROOT), "--specpath", str(BUILD),
                "--workpath", str(BUILD), "--distpath", str(DIST), "--onedir" if mac else "--onefile"]
     if mac or sys.platform == "win32":
         options += ["--windowed", "--icon", str(icon())]
@@ -86,7 +86,7 @@ def build():
         options += ["--version-file", str(windows_details())]
     for name in DATA:
         options += ["--add-data", f"{ROOT / name}{os.pathsep}{name if (ROOT / name).is_dir() else '.'}"]
-    subprocess.run([sys.executable, "-m", "PyInstaller", *options, str(ROOT / "commander.py")], check=True)
+    subprocess.run([sys.executable, "-m", "PyInstaller", *options, str(ROOT / script)], check=True)
 
 
 if __name__ == "__main__":
@@ -100,3 +100,4 @@ if __name__ == "__main__":
     if sys.platform == "linux":  # now that the build says which libraries it took
         notices()
         build()
+    build("Commander-Guest", "commander_guest.py")  # the same libraries, so the same notices

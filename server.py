@@ -414,10 +414,19 @@ class Handler(BaseHTTPRequestHandler):
         return 200, {"key": key}
 
 
+def program():
+    """The file that starts this app again. An AppImage runs from a mount that is gone after it closes."""
+    appimage, mount = os.environ.get("APPIMAGE"), os.environ.get("APPDIR")
+    # An AppImage that merely started us (a terminal, an editor) sets these too: only our own counts.
+    if getattr(sys, "frozen", False) and appimage and mount and sys.executable.startswith(mount):
+        return appimage
+    return sys.executable
+
+
 def command(role):
     """How to run server.py or guest.py again. The built app takes the role as its first argument."""
     if getattr(sys, "frozen", False):
-        return [sys.executable, role]
+        return [program(), role]
     return [sys.executable, str(ROOT / f"{role}.py")]
 
 
@@ -464,6 +473,9 @@ def lan_address():
 def lan_addresses():
     """Every IPv4 address a guest might reach, including USB tethering and Wi-Fi hotspots."""
     try:
+        if sys.platform == "darwin":  # no `ip`, and the host name often gives only 127.0.0.1
+            output = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=3).stdout
+            return [a for a in re.findall(r"inet ([\d.]+) ", output) if not a.startswith(("127.", "169.254."))]
         if shutil.which("ip"):
             output = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
                                     capture_output=True, text=True, timeout=3).stdout
@@ -564,7 +576,7 @@ def autostart(name, arguments, enabled):
     else:
         path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart" / f"{name}.desktop"
         command = " ".join('"' + a.replace("\\", "\\\\").replace('"', '\\"') + '"'
-                           for a in (sys.executable, *arguments))
+                           for a in (program(), *arguments))
         content = f"[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n"
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)

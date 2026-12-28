@@ -56,14 +56,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Install Tk
+      - name: Install Tk and rpmbuild
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libtk8.6
+        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm
       - name: Build
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           NAME: Commander-${{ needs.plan.outputs.version }}-${{ matrix.name }}
+          GUEST: Commander-Guest-${{ needs.plan.outputs.version }}-${{ matrix.name }}
         run: |
           python -m pip install pyinstaller==6.22.3
           python .github/scripts/package.py
@@ -71,14 +72,20 @@ jobs:
           case "$RUNNER_OS" in
             Windows)
               python .github/scripts/smoke.py dist/Commander.exe
-              cp dist/Commander.exe "release/$NAME.exe" ;;
+              dist/Commander-Guest.exe --check
+              cp dist/Commander.exe "release/$NAME.exe"
+              cp dist/Commander-Guest.exe "release/$GUEST.exe" ;;
             macOS)
               python .github/scripts/smoke.py dist/Commander.app/Contents/MacOS/Commander
-              ditto -c -k --keepParent dist/Commander.app "release/$NAME.zip" ;;
+              dist/Commander-Guest.app/Contents/MacOS/Commander-Guest --check
+              ditto -c -k --keepParent dist/Commander.app "release/$NAME.zip"
+              ditto -c -k --keepParent dist/Commander-Guest.app "release/$GUEST.zip" ;;
             *)
               python .github/scripts/smoke.py dist/Commander
               cp LICENSE THIRD_PARTY.txt dist/
-              tar -czf "release/$NAME.tar.gz" -C dist Commander LICENSE THIRD_PARTY.txt ;;
+              tar -czf "release/$NAME.tar.gz" -C dist Commander LICENSE THIRD_PARTY.txt
+              dist/Commander-Guest --check
+              python .github/scripts/linux_packages.py release ;;
           esac
 
       # Windows signing by SignPath Foundation, once the project is accepted and the variables are set.
