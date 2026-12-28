@@ -17,3 +17,8 @@
 2. In the host app, click **Add virtual monitor**. The system gains a new display.
 3. Arrange it in **Display settings**.
 4. Click **Share a screen** and pick the new monitor. Drag a window onto it and it appears on your device.
+
+## Build a video wall
+1. Connect two or more devices and lay them out as one large picture.
+2. In the host app, under **Devices**, set columns × rows and click **Arrange**. Devices take their places in the order of the list, row by row.
+3. To go back, click **Whole picture on each**.

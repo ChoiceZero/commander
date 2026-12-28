@@ -17,3 +17,8 @@
 2. In der Host-App **Virtuellen Monitor hinzufügen** anklicken. Das System erhält eine neue Anzeige.
 3. Sie unter **Anzeigeeinstellungen** anordnen.
 4. **Bildschirm freigeben** anklicken und den neuen Monitor wählen. Ein dorthin gezogenes Fenster erscheint auf dem Gerät.
+
+## Eine Videowand bauen
+1. Zwei oder mehr Geräte verbinden und wie ein großes Bild anordnen.
+2. In der Host-App unter **Geräte** Spalten × Zeilen einstellen und **Anordnen** anklicken. Die Geräte nehmen ihre Plätze in der Reihenfolge der Liste ein, Zeile für Zeile.
+3. Zum Zurückkehren **Ganzes Bild auf jedem** anklicken.

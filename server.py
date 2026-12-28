@@ -84,6 +84,7 @@ class Server(ThreadingHTTPServer):
         self.host_key = secrets.token_urlsafe(24)
         self.changed = threading.Condition()  # guards everything below
         self.stopping = False
+        self.open = True  # False: only devices that are here already may (re)connect
         self.version = 0
         self.epoch = 0  # a new value makes the host page start a fresh video connection
         self.sessions = {}  # session key -> session
@@ -246,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
             config = {"key": server.host_key, "input": "input.on" if server.backend else no_input,
                       "fingerprint": server.fingerprint, "paired": bool(server.devices),
                       "addresses": server.addresses(), "port": server.server_address[1],
-                      "linux": sys.platform == "linux",
+                      "linux": sys.platform == "linux", "windows": sys.platform == "win32",
                       "virtual": bool(shutil.which("krfb-virtualmonitor"))}
             self.reply(200, page.replace("__CONFIG__", json.dumps(config)).encode(), "text/html; charset=utf-8")
         # The pairing QR code holds the PIN, so it is for the host app only. An <img> sends no headers.
@@ -264,6 +265,7 @@ class Handler(BaseHTTPRequestHandler):
             with server.changed:
                 server.changed.wait_for(lambda: str(server.version) != since, timeout=10)
                 result = {"version": server.version, "pin": server.pin, "stopping": server.stopping,
+                          "open": server.open,
                           "devices": server.listing()}
             result["addresses"] = server.addresses()  # networks come and go: Wi-Fi, USB tethering
             self.reply(200, result)
@@ -334,6 +336,14 @@ class Handler(BaseHTTPRequestHandler):
             with server.changed:
                 server.new_pin()
                 server.bump()
+        elif action == "open":
+            with server.changed:
+                server.open = bool(data["on"])
+                server.bump()
+        elif action == "arrange":  # what Win+P does; other systems have their own dialog
+            if sys.platform != "win32" or data["mode"] not in ("extend", "clone"):
+                return 409, {"code": "err.settings"}
+            subprocess.Popen(["DisplaySwitch.exe", "/" + data["mode"]])
         elif action == "quit":
             threading.Thread(target=server.shutdown).start()
         elif action == "settings":
@@ -419,9 +429,13 @@ class Handler(BaseHTTPRequestHandler):
             device_id = next((i for i, d in server.devices.items() if d["token"] == hashed), None)
             if not device_id:
                 return 401, {}
+            if not server.open and not server.find(device_id):
+                return 503, {}
             name = server.devices[device_id]["name"]
             state = "disconnected" if data.get("standby") else "connected"
         else:
+            if not server.open:
+                return 503, {}
             if server.failures.get(ip, 0) >= 5 or sum(server.failures.values()) >= 50:
                 return 429, {}
             if not secrets.compare_digest(str(data["pin"]).encode(), server.pin.encode()):
@@ -627,13 +641,15 @@ def main():
     parser.add_argument("--extend", metavar="WxH", action="append", default=[],
                         help="create a virtual monitor (KDE only), repeat for more")
     parser.add_argument("--close-delay", type=int, default=CLOSE_DELAY, metavar="SECONDS",
-                        help="how long to keep a guest that stopped responding (at least 25)")
+                        help="how long to keep a guest that stopped responding (at least 25, or -1 for ever)")
     parser.add_argument("--autostart", choices=("on", "off"), help="start at login with these options, then exit")
     parser.add_argument("--no-app", action="store_true", help="do not open the host app window")
     parser.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)  # used by host.py
     args = parser.parse_args()
+    if args.close_delay == -1:
+        args.close_delay = float("inf")
     if args.close_delay < 25:
-        parser.error("--close-delay must be at least 25")
+        parser.error("--close-delay must be at least 25, or -1")
 
     if args.autostart:
         options = [a for i, a in enumerate(sys.argv[1:], 1)

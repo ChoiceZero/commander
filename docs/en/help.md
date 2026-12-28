@@ -12,10 +12,13 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 
 `Alt+Shift` hands the keyboard and mouse back to your device, and again to the computer.
 
+**Menu** also has: **Turn to fill the screen**, for a wide picture on an upright phone. **Keys to stop control**, to choose the keys. **Mouse works as**, to send a real mouse as a finger. **Pen**, where **pen with pressure** sends pressure and tilt to drawing programs.
+
 ## The device cannot connect
 - Both devices must be on the same network. A USB cable works with USB tethering.
 - Allow TCP port 8080 and UDP port 47811 through the computer's firewall.
 - After several wrong PINs, press **New PIN** in the host app.
+- **Let devices connect** is off in the host app: no device can connect until it is on again.
 
 ## Touch, mouse or typing does nothing
 - Check **Allow mouse and touch** and **Allow typing** for the device in the host app.
@@ -26,6 +29,7 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 ## Picture is slow or blurry
 - Use a USB cable or 5 GHz Wi-Fi close to the router.
 - Lower **Resolution** or **Frame rate** in **Menu**, or raise **Quality** if the network allows.
+- **as this screen** under **Resolution** sends no more pixels than the device can show.
 
 ## Extend instead of mirror
 On KDE, click **Add virtual monitor** in the host app, then share that monitor. Elsewhere, add one with your system or a virtual display driver.

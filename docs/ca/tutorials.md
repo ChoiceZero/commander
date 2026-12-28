@@ -17,3 +17,8 @@
 2. A l’aplicació amfitriona, prem **Afegeix un monitor virtual**. El sistema guanya una pantalla nova.
 3. Col·loca-la a **Configuració de pantalla**.
 4. Prem **Comparteix la pantalla** i tria el monitor nou. Arrossega-hi una finestra i apareixerà al teu dispositiu.
+
+## Muntar un mur de vídeo
+1. Connecta dos dispositius o més i col·loca’ls com una sola imatge gran.
+2. A l’aplicació amfitriona, a **Dispositius**, indica columnes × files i prem **Distribueix**. Els dispositius ocupen el seu lloc en l’ordre de la llista, fila a fila.
+3. Per tornar enrere, prem **Imatge sencera a cadascun**.

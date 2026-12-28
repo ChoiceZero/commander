@@ -12,10 +12,13 @@ Bei geöffneter Bildschirmtastatur zeigt eine Leiste am oberen Rand Esc, Tab, St
 
 `Alt+Umschalt` gibt Tastatur und Maus an das Gerät zurück und dann wieder an den Computer.
 
+Im **Menü** gibt es außerdem: **Drehen, um den Bildschirm zu füllen**, für ein breites Bild auf einem hochkant gehaltenen Telefon. **Tasten zum Beenden der Steuerung**, um die Tasten zu wählen. **Maus wirkt als**, um eine echte Maus als Finger zu senden. **Stift**, wo **Stift mit Druck** Druck und Neigung an Zeichenprogramme sendet.
+
 ## Das Gerät verbindet sich nicht
 - Beide müssen im selben Netzwerk sein. Ein USB-Kabel funktioniert mit USB-Tethering.
 - In der Firewall des Computers TCP-Port 8080 und UDP-Port 47811 freigeben.
 - Nach mehreren falschen PINs in der Host-App **Neue PIN** drücken.
+- **Verbindungen zulassen** ist in der Host-App ausgeschaltet: Bis zum Einschalten kann sich kein Gerät verbinden.
 
 ## Berührung, Maus oder Tippen tun nichts
 - In der Host-App **Maus und Touch erlauben** und **Tippen erlauben** für das Gerät prüfen.
@@ -26,6 +29,7 @@ Bei geöffneter Bildschirmtastatur zeigt eine Leiste am oberen Rand Esc, Tab, St
 ## Das Bild ist langsam oder unscharf
 - USB-Kabel oder 5-GHz-WLAN in Routernähe verwenden.
 - Im **Menü** **Auflösung** oder **Bildrate** senken oder **Qualität** erhöhen, wenn das Netzwerk es erlaubt.
+- **wie dieser Bildschirm** unter **Auflösung** sendet nicht mehr Pixel, als das Gerät zeigen kann.
 
 ## Erweitern statt spiegeln
 Unter KDE in der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben. Sonst einen mit dem System oder einem virtuellen Anzeigetreiber anlegen.

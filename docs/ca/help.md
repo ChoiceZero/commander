@@ -12,10 +12,13 @@ Amb el teclat en pantalla obert, una barra a la part superior té Esc, Tab, Ctrl
 
 `Alt+Maj` torna el teclat i el ratolí al teu dispositiu, i un altre cop a l’ordinador.
 
+**Menú** també té: **Gira per omplir la pantalla**, per a una imatge ampla en un mòbil en vertical. **Tecles per deixar el control**, per triar les tecles. **El ratolí actua com**, per enviar un ratolí real com un dit. **Llapis**, on **llapis amb pressió** envia pressió i inclinació als programes de dibuix.
+
 ## El dispositiu no es connecta
 - Tots dos han de ser a la mateixa xarxa. Un cable USB funciona amb la compartició de connexió per USB.
 - Permet el port TCP 8080 i el port UDP 47811 al tallafoc de l’ordinador.
 - Després d’uns quants PIN incorrectes, prem **PIN nou** a l’aplicació amfitriona.
+- **Permet que es connectin dispositius** està desactivat a l’aplicació amfitriona: cap dispositiu es pot connectar fins que s’activi.
 
 ## El toc, el ratolí o el teclat no fan res
 - Comprova **Permet el ratolí i el toc** i **Permet escriure** per al dispositiu a l’aplicació amfitriona.
@@ -26,6 +29,7 @@ Amb el teclat en pantalla obert, una barra a la part superior té Esc, Tab, Ctrl
 ## La imatge va lenta o borrosa
 - Fes servir un cable USB o Wi-Fi de 5 GHz a prop de l’encaminador.
 - Abaixa **Resolució** o **Fotogrames** al **Menú**, o puja **Qualitat** si la xarxa ho permet.
+- **com aquesta pantalla** a **Resolució** no envia més píxels dels que el dispositiu pot mostrar.
 
 ## Ampliar en lloc de duplicar
 A KDE, prem **Afegeix un monitor virtual** a l’aplicació amfitriona i comparteix aquell monitor. En altres sistemes, afegeix-ne un amb el sistema o amb un controlador de pantalla virtual.

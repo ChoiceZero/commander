@@ -12,10 +12,13 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 
 `Alt+Mayús` devuelve el teclado y el ratón a tu dispositivo, y otra vez al ordenador.
 
+**Menú** tiene además: **Girar para llenar la pantalla**, para una imagen ancha en un móvil en vertical. **Teclas para dejar el control**, para elegir las teclas. **El ratón actúa como**, para enviar un ratón real como un dedo. **Lápiz**, donde **lápiz con presión** envía presión e inclinación a los programas de dibujo.
+
 ## El dispositivo no se conecta
 - Los dos deben estar en la misma red. Un cable USB funciona con la conexión compartida por USB.
 - Permite el puerto TCP 8080 y el puerto UDP 47811 en el cortafuegos del ordenador.
 - Tras varios PIN incorrectos, pulsa **Nuevo PIN** en la aplicación anfitriona.
+- **Permitir que se conecten dispositivos** está desactivado en la aplicación anfitriona: ningún dispositivo puede conectarse hasta activarlo.
 
 ## El tacto, el ratón o el teclado no hacen nada
 - Comprueba **Permitir ratón y tacto** y **Permitir escribir** para el dispositivo en la aplicación anfitriona.
@@ -26,6 +29,7 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 ## La imagen va lenta o borrosa
 - Usa un cable USB o Wi-Fi de 5 GHz cerca del router.
 - Baja **Resolución** o **Fotogramas** en **Menú**, o sube **Calidad** si la red lo permite.
+- **como esta pantalla** en **Resolución** no envía más píxeles de los que el dispositivo puede mostrar.
 
 ## Ampliar en vez de duplicar
 En KDE, pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor. En otros sistemas, añade uno con el sistema o con un controlador de pantalla virtual.

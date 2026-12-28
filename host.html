@@ -19,6 +19,7 @@
   #devices { list-style: none; padding: 0; margin: 0; background: none; }
   #devices:empty { display: none; }
   #empty { border-radius: var(--radius) !important; }
+  #devices > li:first-child { border-top-left-radius: var(--inner); border-top-right-radius: var(--inner); }
   #devices > li { padding: .75rem 1rem; }
   .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   .who b { font-weight: 500; }
@@ -75,6 +76,11 @@
   </div>
   <h2 data-i18n="host.devices">Devices</h2>
   <div class="card">
+    <p class="field"><label for="open" data-i18n="host.open"></label><input type="checkbox" id="open" checked></p>
+    <p class="field" id="wall"><span class="muted" data-i18n="host.wall"></span><span class="row">
+      <input type="number" id="columns" min="1" max="8" value="2" data-i18n-aria-label="host.columns"> ×
+      <input type="number" id="rows" min="1" max="8" value="1" data-i18n-aria-label="host.rows">
+      <button id="tile" data-i18n="host.tile"></button><button id="untile" class="ghost" data-i18n="host.untile"></button></span></p>
     <p id="empty" class="muted" data-i18n="host.noDevices">No devices yet.</p>
     <ul id="devices" class="segments" aria-live="polite"></ul>
   </div>
@@ -82,6 +88,7 @@
   <div class="card">
     <p class="row">
       <button data-admin="settings" data-i18n="host.displaySettings"></button>
+      <span id="arrange" class="row"><button data-mode="extend" data-i18n="host.extend"></button><button data-mode="clone" data-i18n="host.duplicate"></button></span>
       <span id="virtual" class="row"><input id="size" value="1920x1080" data-i18n-aria-label="host.monitorSize">
         <button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span>
       <button data-admin="quit" class="ghost danger" style="margin-left: auto" data-i18n="host.stopServer">Stop server</button>
@@ -126,6 +133,7 @@ $('address').onchange = showCode;
 showAddresses(config.addresses);
 $('input').textContent = t(config.input);
 $('virtual').hidden = !config.virtual;
+$('arrange').hidden = !config.windows;
 $('encryption').textContent = t(config.fingerprint ? 'host.encrypted' : 'host.unencrypted') + ' ';
 if (config.fingerprint) {
   const code = document.createElement('code');
@@ -160,6 +168,8 @@ function settings(id) {
 function change(id, values) {
   localStorage.setItem('device:' + id, JSON.stringify({ ...settings(id), ...values }));
   if ('pointer' in values || 'keyboard' in values) peers.get(id)?.release();  // its "up" would not get through any more
+  const peer = peers.get(id);
+  if (peer?.config?.fit) tune(peer.pc, peer.config, settings(id));  // a smaller part needs more of its pixels
   sendView(id);
 }
 function sendView(id) {
@@ -207,10 +217,14 @@ function drop(id) {
 }
 
 // The guest's quality settings. Chrome rejects overlapping changes, so they queue up.
-function tune(pc, { fps, mbps, scale, hidden }) {
+function tune(pc, { fps, mbps, scale, fit, width, height, hidden }, { width: cw, height: ch }) {
   pc.tuning = (pc.tuning || Promise.resolve()).then(() => {
     const sender = pc.getSenders().find(s => s.track?.kind === 'video');
     if (!sender) return;
+    if (fit) {  // no more pixels than the guest's screen has, counting only the part it shows
+      const shared = sender.track.getSettings(), w = shared.width * cw / 100, h = shared.height * ch / 100;
+      scale = Math.min(1, Math.max(width, height) / Math.max(w, h), Math.min(width, height) / Math.min(w, h)) || 1;
+    }
     const params = sender.getParameters();
     params.degradationPreference = 'maintain-resolution';
     if (params.encodings?.length) Object.assign(params.encodings[0], {
@@ -231,8 +245,9 @@ async function offer({ id, epoch }) {
   const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
   const release = () => {
     for (const e of held.values()) {
-      inject(e.t === 'key' || e.t === 'touch' ? { ...e, down: false } : { ...e, t: 'up' });
+      inject(e.t === 'key' || e.t === 'touch' || e.t === 'pen' ? { ...e, down: false } : { ...e, t: 'up' });
       if (e.t === 'touch') slots.delete(e.i);
+      if (e.t === 'pen') inject({ t: 'penaway' });
     }
     held.clear();
   };
@@ -248,16 +263,19 @@ async function offer({ id, epoch }) {
     if (peers.get(id) !== peer) return;  // disconnected: ignore anything still in flight
     const message = JSON.parse(data);
     if (message.t === 'config') {
-      tune(pc, message);
+      peer.config = message;
+      tune(pc, message, settings(id));
       sizes.set(id, `${message.width | 0}x${message.height | 0}`);
       return;
     }
     if (!settings(id)[message.t === 'key' || message.t === 'text' ? 'keyboard' : 'pointer']) return;
-    if (message.n < newest && (message.t === 'move' || message.t === 'slide')) return;
+    if (message.n < newest && ['move', 'slide', 'stroke'].includes(message.t)) return;
     if (message.n > newest) newest = message.n;
     const e = toDesktop(message, id);
     if (e.t === 'down') held.set('b' + e.b, e);
     if (e.t === 'up') held.delete('b' + e.b);
+    if (e.t === 'pen' || e.t === 'stroke') held.set('pen', { ...e, t: 'pen' });  // near until it goes away
+    if (e.t === 'penaway') held.delete('pen');
     if (e.t === 'key') e.down ? held.set(e.code, e) : held.delete(e.code);
     if (e.t === 'touch' || e.t === 'slide') {
       // Every device counts its fingers from 0, so each finger gets a slot no other device is using.
@@ -322,7 +340,7 @@ const permissions = id => ['pointer', 'keyboard'].map(key => field(t('dev.' + ke
 
 function deviceSettings(device) {
   const { id } = device, s = settings(id);
-  const number = (key, min, max) => element('input', { type: 'number', min, max, value: s[key],
+  const number = (key, min, max) => element('input', { type: 'number', min, max, step: 'any', value: Math.round(s[key] * 100) / 100,
     onchange: e => change(id, { [key]: Math.min(max, Math.max(min, Number(e.target.value) || 0)) }) });
   const check = key => element('input', { type: 'checkbox', checked: s[key],
     onchange: e => change(id, { [key]: e.target.checked }) });
@@ -354,6 +372,7 @@ function render() {
   if (next === shown) return;  // rebuilding would take keyboard focus away
   shown = next;
   $('empty').hidden = devices.length > 0;
+  $('wall').hidden = devices.filter(d => d.state === 'connected').length < 2;
   $('devices').replaceChildren(...devices.map(device => {
     // textContent, never innerHTML: the name comes from the other device
     const state = element('span', { className: 'badge', textContent: t('state.' + device.state) });
@@ -391,14 +410,15 @@ async function watch() {
         stop();
         return say(t('host.restarted'));
       }
-      let pin, stopping, addresses;
-      ({ version, devices, pin, stopping, addresses } = await response.json());
+      let pin, stopping, addresses, open;
+      ({ version, devices, pin, stopping, addresses, open } = await response.json());
       if (stopping) {
         stop();
         say(t('host.stopped'));
         return window.close();
       }
       $('pin').textContent = pin;
+      $('open').checked = open;
       showAddresses(addresses);
       render();
       reconcile();
@@ -495,6 +515,24 @@ $('list').onclick = async () => {
 };
 
 $('newpin').onclick = () => admin({ action: 'newpin' });
+$('open').onchange = () => admin({ action: 'open', on: $('open').checked });
+for (const button of document.querySelectorAll('[data-mode]'))
+  button.onclick = () => admin({ action: 'arrange', mode: button.dataset.mode });
+// The video wall: connected devices, in the order of the list, fill the rows from the top left.
+function wall(columns, rows) {
+  const live = devices.filter(d => d.state === 'connected').slice(0, columns * rows);
+  live.forEach(({ id }, i) => change(id, {
+    left: i % columns * 100 / columns, top: Math.floor(i / columns) * 100 / rows, width: 100 / columns, height: 100 / rows }));
+  shown = '';  // the numbers in the devices' settings changed
+  render();
+}
+const count = input => Math.min(8, Math.max(1, Math.round(input.value) || 1));
+$('tile').onclick = () => wall(count($('columns')), count($('rows')));
+$('untile').onclick = () => {
+  for (const { id } of devices) change(id, { left: 0, top: 0, width: 100, height: 100 });
+  shown = '';
+  render();
+};
 $('monitor').onclick = () => admin({ action: 'monitor', size: $('size').value });
 for (const button of document.querySelectorAll('[data-admin]'))
   button.onclick = () => admin({ action: button.dataset.admin });

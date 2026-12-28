@@ -17,3 +17,8 @@
 2. Dans l’application hôte, cliquez sur **Ajouter un écran virtuel**. Le système gagne un nouvel écran.
 3. Placez-le dans **Paramètres d’affichage**.
 4. Cliquez sur **Partager un écran** et choisissez le nouvel écran. Glissez-y une fenêtre : elle apparaît sur votre appareil.
+
+## Monter un mur d’images
+1. Connectez au moins deux appareils et disposez-les comme une seule grande image.
+2. Dans l’application hôte, sous **Appareils**, indiquez colonnes × lignes et cliquez sur **Répartir**. Les appareils prennent leur place dans l’ordre de la liste, ligne par ligne.
+3. Pour revenir, cliquez sur **Image entière sur chacun**.

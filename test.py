@@ -301,6 +301,21 @@ old = srv.pin
 assert call("/admin", {"action": "newpin"}, srv.host_key)[0] == 200 and not srv.failures
 assert call("/admin", {"action": "monitor", "size": "1x1; rm"}, srv.host_key)[0] == 409
 
+# closed to new connections: neither the PIN nor a pairing lets a device in, but one that is here may come back
+key = call("/join", {"pin": srv.pin})[1]["key"]
+assert control("accept", devices()[0]["id"]) == 200
+event(key)
+token = event(key)["token"]
+assert call("/admin", {"action": "open", "on": False}, srv.host_key)[0] == 200
+assert call("/devices?since=-1", key=srv.host_key)[1]["open"] is False
+assert call("/join", {"pin": srv.pin})[0] == call("/join", {"pin": wrong})[0] == 503 and not srv.failures
+status, back = call("/join", {"token": token})
+assert status == 200 and guest("leave", back["key"]) == 200
+assert call("/join", {"token": token})[0] == 503 and call("/join", {"token": "nope"})[0] == 401
+assert call("/admin", {"action": "open", "on": True}, srv.host_key)[0] == 200
+assert call("/join", {"token": token})[0] == 200
+assert call("/admin", {"action": "arrange", "mode": "extend; rm"}, srv.host_key)[0] == 409
+
 # without encryption no key or text is accepted, the mouse still is
 typing = [{"t": "key", "code": "KeyA", "down": True}, {"t": "text", "text": "hi"}]
 assert inject(*typing) == 101 and srv.backend.events == [("lift",)]
@@ -324,6 +339,30 @@ else:
     assert len(list(inputs.keystrokes(spanish, "á"))) == 2  # dead key, then a
     assert list(inputs.keystrokes(spanish, "\U0001F600")) == []
 
+# the pen: pressure and tilt, a floor under the pressure so that a light touch counts, and nothing left behind
+class Paper(inputs.UInput):
+    def __init__(self):
+        inputs.Touches.__init__(self)
+        self.stylus, self.seen = "pen", []
+
+    def _emit(self, fd, *events):
+        self.seen.append({(kind, code): value for kind, code, value in events})
+
+
+paper, held = Paper(), set()
+stroke = {"t": "stroke", "x": 0.5, "y": 2, "p": 0, "tx": -200, "ty": 30, "side": False}
+inputs.apply_input(paper, stroke, False, held)
+inputs.apply_input(paper, {**stroke, "t": "pen", "p": 0.01, "down": True}, False, held)
+inputs.apply_input(paper, {**stroke, "p": 1}, False, held)
+paper.lift()
+paper.lift()
+near, tip, force = (1, 0x140), (1, 0x14A), (3, 0x18)
+assert [(e[near], e[tip], e[force]) for e in paper.seen] == [(1, 0, 0), (1, 1, 3932), (1, 1, 65535), (0, 0, 0)]
+assert paper.seen[0][3, 1] == 65535 and paper.seen[0][3, 0x1A] == -90 and paper.seen[0][3, 0x1B] == 30
+if ctypes.sizeof(ctypes.c_void_p) == 8:
+    assert ctypes.sizeof(inputs.PenInfo) == 152 and inputs.PenInfo.pen_flags.offset == 104
+
+
 # Windows: text is sent as characters, but as keys while Ctrl is held, or programs would not see a shortcut
 class User32:
     sent = []
@@ -342,6 +381,17 @@ class User32:
 
     def InitializeTouchInjection(self, count, feedback): pass
 
+    def GetSystemMetrics(self, index):
+        return {76: -100, 77: 0, 78: 1001, 79: 501}[index]
+
+    class CreateSyntheticPointerDevice:
+        def __new__(cls, *_): return 7
+
+    def InjectSyntheticPointerInput(self, device, info, count):
+        pen = info._obj
+        self.pens.append((pen.flags, pen.x, pen.y, pen.pressure, pen.tilt_x))
+    pens = []
+
 
 if os.name != "nt":
     ctypes.windll = types.SimpleNamespace(user32=User32())
@@ -354,6 +404,12 @@ if os.name != "nt":
     assert User32.sent == [(0x2E, 8), (0x2E, 10), (0x2A, 8), (0x35, 8), (0x35, 10), (0x2A, 10), (ord("ñ"), 4), (ord("ñ"), 6)]
     windows.key("ControlLeft", False)
     assert not windows.modifiers
+    windows._repeat = lambda: None  # no thread that repeats it here
+    for down in (None, True, None, False):
+        windows.pen(0.5, 1, 0.5, 9, 0, down, False)
+    windows.pen_away()
+    assert User32.pens == [(0x20002, 400, 500, 0, 9), (0x10006, 400, 500, 512, 9), (0x20006, 400, 500, 512, 9),
+                           (0x40002, 400, 500, 0, 9), (0x20000, 400, 500, 0, 9)]
     del ctypes.windll
 
 # the built app: its role is not passed on to the server, which would refuse it
@@ -525,7 +581,7 @@ assert.deepEqual(['0.0.0', '0.0.1', '0.0.2-beta.1', '0.0.2-nightly.1'].map(offer
 const assert = require('assert');
 const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
 const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
-for (const good of [file({ prefs: '{"fps":"30","keys":false}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1' })),
+for (const good of [file({ prefs: '{"fps":"30","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1' })),
   file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
 for (const bad of ['', '[]', file({ prefs: '{"fps":"1e9"}' }), file({ prefs: '{"other":1}' }), file({ prefs: '[]' }), file({ lang: 'constructor' }),
   file(device({ width: 0 })), file(device({ left: '50' })), file(device({ constructor: 1 })), file({ token: 'x' }),

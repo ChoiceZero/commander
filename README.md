@@ -44,7 +44,7 @@ The host app opens in its own window. Click **Share a screen** and pick a screen
 | `--encrypt` | HTTPS for guests. Required for typing from a guest. Needs the `openssl` program (on Windows it comes with Git). |
 | `--extend 1920x1080` | adds a virtual monitor (KDE only), repeat for more |
 | `--port 8080` | guest port |
-| `--close-delay 35` | seconds a guest that stopped responding is kept |
+| `--close-delay 35` | seconds a guest that stopped responding is kept, `-1` for ever |
 | `--autostart on` / `off` | start at login with the other options given. Sharing a screen still needs a click. The server window has the same as a switch, **Start with this computer**. |
 | `--no-app` | print a link instead of opening the window |
 
@@ -61,14 +61,17 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 | Send sound | also sends what the computer plays (set before sharing) |
 | Touch lands on | the monitor you shared; click **List screens** first |
 | Display settings | your system's dialog for extend, duplicate, arrangement and primary display |
+| Extend / Duplicate | switches between the two, like Win+P (Windows only) |
 | Add virtual monitor | a new monitor to extend onto (KDE only) |
+| Let devices connect | off: nobody new gets in, not even paired devices; those already connected stay. On again when the server restarts |
+| Video wall | splits the picture over the connected devices, in columns × rows |
 | Stop server | stops the server and closes this window; guests reconnect when it starts again |
 
 Each paired device also has its own **Display settings**:
 
 - **Share another screen with it**, so several devices act as separate monitors.
 - **Allow mouse and touch** and **Allow typing**, each on its own (both off: view only), and which monitor its touch lands on.
-- **Video wall**: the part of the picture it shows (left, top, width, height in %), rotation, flip, brightness and contrast. For a 2×2 wall give four devices 50 × 50 at (0,0), (50,0), (0,50) and (50,50).
+- **Video wall**: the part of the picture it shows (left, top, width, height in %), rotation, flip, brightness and contrast. **Video wall** above the list sets these for you.
 
 ## Guest
 
@@ -107,10 +110,11 @@ With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the p
 | hold, then drag | drag (move a window) |
 | two fingers | scroll |
 | two-finger tap, the keyboard button, or **Menu**, **Keyboard** | on-screen keyboard |
-| real mouse, pen, keyboard | the same, pen as a pointer |
-| Alt+Shift | stop or resume control |
+| real mouse, keyboard | the same, or the mouse as a finger |
+| pen | a pen with pressure and tilt, or a mouse |
+| Alt+Shift, or the keys you choose | stop or resume control |
 
-**Menu** (top right) has sound, full screen, disconnect, touchscreen, mouse or trackpad touch, frame rate, quality, resolution, encoding, and switches for touch and mouse, pen and keyboard.
+**Menu** (top right) has sound, full screen, disconnect, touchscreen, mouse or trackpad touch, frame rate, quality, resolution (also **as this screen**, which sends no more pixels than the device can show), encoding (H.264, H.265, VP8, VP9, AV1, as far as both sides support them), what the mouse and pen act as, the keys that stop control, turning the picture to fill an upright phone, keeping the screen on, and switches for touch and mouse, and keyboard.
 
 ### Lowest latency
 
@@ -173,8 +177,8 @@ Not matched:
 | a new display appears by itself at the viewer's size and orientation | you add the monitor and pick it in the share dialog |
 | macOS host | view only, untested |
 | native iOS app | browser |
-| touch lands on the right monitor by itself | with several monitors on Wayland, the desktop decides which one the touch screen covers: set it in the display settings, or use **mouse** |
-| pen input | pen moves and clicks; no pressure or tilt |
+| touch lands on the right monitor by itself | with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
+| chooses hardware or software encoding | the browser decides; you choose the format |
 | direct USB cable connection | USB tethering |
 | app store releases (Google, Apple, Microsoft, Amazon) | you build or sideload |
 
