@@ -54,7 +54,7 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 
 | Control | Effect |
 |-|-|
-| Accept / Reject | pairs a new device, or refuses it |
+| Accept / Allow once / Reject | pairs a new device, lets it in until it disconnects, or refuses it. The two switches under it say what it may do, before you decide |
 | Disconnect / Connect | stops or resumes streaming; the device stays paired |
 | Forget | unpairs; the device needs the PIN and Accept again |
 | New PIN | replaces the PIN and lifts wrong-PIN lockouts |
@@ -67,7 +67,7 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 Each paired device also has its own **Display settings**:
 
 - **Share another screen with it**, so several devices act as separate monitors.
-- **Allow control**, and which monitor its touch lands on.
+- **Allow mouse and touch** and **Allow typing**, each on its own (both off: view only), and which monitor its touch lands on.
 - **Video wall**: the part of the picture it shows (left, top, width, height in %), rotation, flip, brightness and contrast. For a 2×2 wall give four devices 50 × 50 at (0,0), (50,0), (0,50) and (50,50).
 
 ## Guest
@@ -95,7 +95,7 @@ Both guest apps can connect automatically and remember the host's certificate th
 
 ### Controls
 
-A touch screen on the guest works as a touch screen on the host: up to ten fingers, so pinch, rotate and the desktop's own gestures work. Long-press and edge gestures do whatever the host does with a real touch screen. Open the on-screen keyboard with the keyboard button next to **Menu** (Android, iPhone and iPad), or from **Menu**.
+A touch screen on the guest works as a touch screen on the host: up to ten fingers, so pinch, rotate and the desktop's own gestures work. Long-press and edge gestures do whatever the host does with a real touch screen. Open the on-screen keyboard with the keyboard button next to **Menu** (Android, iPhone and iPad), or from **Menu**. With it comes a bar with the keys it lacks: Esc, Tab, Ctrl, Alt, Win, the arrows and F1 to F12. Ctrl, Alt and Win stay down until the next key.
 
 With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the pointer instead:
 
@@ -161,7 +161,7 @@ Linux only lets root create input devices. To allow your user until the next reb
 sudo setfacl -m u:$USER:rw /dev/uinput
 ```
 
-This lets any program running as you fake mouse and keyboard input. Without it, Commander is view only.
+This lets any program running as you fake mouse and keyboard input. Then stop and start the server. Without it, Commander is view only.
 
 ## Compared with Spacedesk
 
@@ -184,7 +184,7 @@ Use it on a network you trust.
 
 - **Without `--encrypt`** the video is encrypted, but the PIN and the token a paired device logs in with travel over plain HTTP. Someone who can read your network traffic could copy the token and connect later without your approval, see the screen and control the mouse.
 - **With `--encrypt`** that traffic is encrypted too. It protects you only if you compare the fingerprint the first time.
-- A paired device connects without asking. With `--encrypt` it can type on your computer, which amounts to full control of it. **Forget** devices you no longer use.
+- A paired device connects without asking. With `--encrypt` it can type on your computer, which amounts to full control of it. Turn off **Allow typing** for devices that only need the picture or the mouse, use **Allow once** for ones that are not yours, and **Forget** those you no longer use.
 - The host answers discovery requests with its name.
 
 Paired devices are stored in `~/.commander/devices.json`.

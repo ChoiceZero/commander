@@ -5,10 +5,12 @@
 4. Pulsa **Aceptar**. El móvil muestra tu pantalla.
 
 ## Controlar el ordenador tocando
-1. Deja **Cifrado** activado en la ventana de control del servidor para poder escribir.
-2. Conecta el móvil o la tableta como arriba.
-3. Toca y pellizca sobre la imagen. El ordenador responde como a una pantalla táctil.
-4. Abre **Menú**, luego **Teclado**, y escribe. El texto aparece en el ordenador.
+1. Usa un ordenador con Windows o Linux: un Mac solo muestra su pantalla. En Linux, permite antes `/dev/uinput` como explica la Ayuda.
+2. Deja **Cifrado** activado en la ventana de control del servidor para poder escribir.
+3. Conecta el móvil o la tableta como arriba.
+4. En **Menú**, pon **Tacto** en **pantalla táctil**.
+5. Toca y pellizca sobre la imagen. El ordenador responde como a una pantalla táctil.
+6. Abre **Menú**, luego **Teclado**, y escribe. El texto aparece en el ordenador.
 
 ## Tener un monitor extra real en KDE
 1. Instala `krfb`.

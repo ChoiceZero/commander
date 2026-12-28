@@ -150,17 +150,22 @@ let stream = null, devices = [], details = null;
 const source = id => own.get(id) || stream;
 
 // ---- per device settings, kept in this browser ----
-const DEFAULTS = { screen: '', control: true, left: 0, top: 0, width: 100, height: 100,
+const DEFAULTS = { screen: '', pointer: true, keyboard: true, left: 0, top: 0, width: 100, height: 100,
                    rotate: 0, flip: false, brightness: 0, contrast: 0 };
-const settings = id => ({ ...DEFAULTS, ...JSON.parse(localStorage.getItem('device:' + id) || '{}') });
+function settings(id) {
+  // "control" is what older versions saved for both.
+  const { control = true, ...saved } = JSON.parse(localStorage.getItem('device:' + id) || '{}');
+  return { ...DEFAULTS, pointer: control, keyboard: control, ...saved };
+}
 function change(id, values) {
   localStorage.setItem('device:' + id, JSON.stringify({ ...settings(id), ...values }));
+  if ('pointer' in values || 'keyboard' in values) peers.get(id)?.release();  // its "up" would not get through any more
   sendView(id);
 }
 function sendView(id) {
   const channel = peers.get(id)?.channel, s = settings(id);
   if (channel?.readyState !== 'open') return;
-  channel.send(JSON.stringify({ t: 'view', rotate: s.rotate, flip: s.flip, brightness: s.brightness,
+  channel.send(JSON.stringify({ t: 'view', keyboard: s.keyboard, rotate: s.rotate, flip: s.flip, brightness: s.brightness,
     contrast: s.contrast, crop: { x: s.left / 100, y: s.top / 100, w: s.width / 100, h: s.height / 100 } }));
 }
 
@@ -219,11 +224,16 @@ function tune(pc, { fps, mbps, scale, hidden }) {
   }).catch(console.error);
 }
 
+const slots = new Set();  // fingers on this computer's touchscreen, from all devices together
+
 async function offer({ id, epoch }) {
   const pc = new RTCPeerConnection();
   const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
   const release = () => {
-    for (const e of held.values()) inject(e.t === 'key' || e.t === 'touch' ? { ...e, down: false } : { ...e, t: 'up' });
+    for (const e of held.values()) {
+      inject(e.t === 'key' || e.t === 'touch' ? { ...e, down: false } : { ...e, t: 'up' });
+      if (e.t === 'touch') slots.delete(e.i);
+    }
     held.clear();
   };
   const peer = { pc, epoch, offer: Math.random().toString(36).slice(2), answered: false, release };
@@ -242,15 +252,22 @@ async function offer({ id, epoch }) {
       sizes.set(id, `${message.width | 0}x${message.height | 0}`);
       return;
     }
-    if (!settings(id).control) return;
+    if (!settings(id)[message.t === 'key' || message.t === 'text' ? 'keyboard' : 'pointer']) return;
     if (message.n < newest && (message.t === 'move' || message.t === 'slide')) return;
     if (message.n > newest) newest = message.n;
     const e = toDesktop(message, id);
     if (e.t === 'down') held.set('b' + e.b, e);
     if (e.t === 'up') held.delete('b' + e.b);
     if (e.t === 'key') e.down ? held.set(e.code, e) : held.delete(e.code);
-    if (e.t === 'touch') e.down ? held.set('f' + e.i, e) : held.delete('f' + e.i);
-    if (e.t === 'slide' && held.has('f' + e.i)) Object.assign(held.get('f' + e.i), { x: e.x, y: e.y });
+    if (e.t === 'touch' || e.t === 'slide') {
+      // Every device counts its fingers from 0, so each finger gets a slot no other device is using.
+      const name = 'f' + e.i, finger = held.get(name);
+      e.i = finger ? finger.i : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].find(i => !slots.has(i));
+      if (e.i === undefined || (!finger && !e.down)) return;  // an eleventh finger, or one already lifted
+      if (e.t === 'slide') Object.assign(finger, { x: e.x, y: e.y });
+      else if (e.down) { held.set(name, e); slots.add(e.i); }
+      else { held.delete(name); slots.delete(e.i); }
+    }
     inject(e);
   };
   channel.onclose = release;
@@ -289,7 +306,7 @@ function reconcile() {
 
 // ---- device list ----
 const actionName = action => t(action === 'connect' || action === 'disconnect' ? action : 'action.' + action);
-const ACTIONS = { pending: ['accept', 'reject'], connected: ['disconnect'], disconnected: ['connect'], offline: [] };
+const ACTIONS = { pending: ['accept', 'once', 'reject'], connected: ['disconnect'], disconnected: ['connect'], offline: [] };
 const open = new Set();  // devices whose settings are expanded
 let shown = '';
 
@@ -299,9 +316,12 @@ const element = (tag, properties = {}, ...children) => {
   return node;
 };
 
+const field = (label, input) => element('label', {}, label + ' ', input);
+const permissions = id => ['pointer', 'keyboard'].map(key => field(t('dev.' + key), element('input', {
+  type: 'checkbox', checked: settings(id)[key], onchange: e => change(id, { [key]: e.target.checked }) })));
+
 function deviceSettings(device) {
   const { id } = device, s = settings(id);
-  const field = (label, input) => element('label', {}, label + ' ', input);
   const number = (key, min, max) => element('input', { type: 'number', min, max, value: s[key],
     onchange: e => change(id, { [key]: Math.min(max, Math.max(min, Number(e.target.value) || 0)) }) });
   const check = key => element('input', { type: 'checkbox', checked: s[key],
@@ -318,7 +338,7 @@ function deviceSettings(device) {
     ...(config.virtual && sizes.has(id) ? [element('button', {
       textContent: t('dev.addMonitor', { size: sizes.get(id) }),
       onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : []),
-    field(t('dev.control'), check('control')),
+    ...permissions(id),
     field(t('host.landsOn'), select('screen', screens, String)),
     element('strong', { textContent: t('dev.wall') }),
     field(t('dev.left'), number('left', 0, 99)), field(t('dev.top'), number('top', 0, 99)),
@@ -340,7 +360,7 @@ function render() {
     state.dataset.state = device.state;
     const label = element('span', { className: 'who' }, element('b', { textContent: device.name }), state,
       element('small', { className: 'muted mono', textContent: device.ip || '' }));
-    const buttons = [...ACTIONS[device.state], ...(device.paired ? ['forget'] : [])].map(action => {
+    const buttons = [...ACTIONS[device.state], ...(device.paired && !device.once ? ['forget'] : [])].map(action => {
       const button = element('button', { textContent: actionName(action),
         className: { accept: 'primary', forget: 'ghost danger' }[action] || '',
         onclick: () => post('/control', { action, id: device.id }) });
@@ -348,6 +368,7 @@ function render() {
       return button;
     });
     const item = element('li', {}, element('div', { className: 'row' }, label, ...buttons));
+    if (device.state === 'pending') item.append(element('fieldset', {}, ...permissions(device.id)));
     if (device.paired) {
       const panel = element('details', { open: open.has(device.id) },
         element('summary', { textContent: t('host.displaySettings') }), deviceSettings(device));

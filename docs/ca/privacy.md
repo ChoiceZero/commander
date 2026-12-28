@@ -22,10 +22,10 @@ Només passen si tu les demanes:
 
 ## Permisos
 - **Captura de pantalla** (ordinador): el navegador la demana cada vegada que comparteixes.
-- **Micròfon** (Linux, només amb **Envia el so**): es fa servir per capturar el que sona pels altaveus, no el teu micròfon.
+- **Micròfon** (Linux, només amb **Envia el so**): es fa servir per capturar el que sona pels altaveus, no el teu micròfon. Per trobar aquesta font, el navegador obre un moment el micròfon predeterminat i el tanca sense fer-lo servir.
 - **Càmera** (Android): només mentre escaneges un codi d’emparellament.
 - **Notificacions** (Android): mostren que una connexió continua oberta en segon pla.
 - Android també permet a les aplicacions fer servir la xarxa, mantenir actiu el processador i mantenir aquella connexió en segon pla.
 
 ## Com esborrar-ho
-**Configuració** i **Esborra les dades** elimina el que desa un navegador o una aplicació. Esborrar la carpeta `.commander` elimina el que desa l’ordinador. **Oblida** a l’aplicació amfitriona anul·la l’emparellament d’un dispositiu.
+**Configuració** i **Esborra les dades** elimina el que desa un navegador o una aplicació. Atura abans el servidor. Esborrar la carpeta `.commander` elimina el que desa l’ordinador. **Oblida** a l’aplicació amfitriona anul·la l’emparellament d’un dispositiu.

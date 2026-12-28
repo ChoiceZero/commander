@@ -1,12 +1,14 @@
 ## Conectar un dispositivo
 1. En el ordenador, inicia Commander y pulsa **Compartir pantalla**.
 2. En el otro dispositivo, escanea el código de la aplicación anfitriona, o abre la dirección para invitados que muestra y escribe el PIN.
-3. Pulsa **Aceptar** en la aplicación anfitriona. Un dispositivo vinculado se conecta la próxima vez sin preguntar.
+3. Pulsa **Aceptar** en la aplicación anfitriona. Un dispositivo vinculado se conecta la próxima vez sin preguntar. **Permitir una vez** lo deja entrar hasta que se desconecte.
 
 ## Control táctil
 Con **Tacto** en **pantalla táctil** (en **Menú**), tus dedos actúan como una pantalla táctil del ordenador: hasta diez, así que funcionan el pellizco y los gestos del escritorio.
 
 Con **ratón** o **panel táctil**: arrastrar mueve el puntero, tocar hace clic, mantener y soltar hace clic derecho, mantener y arrastrar arrastra, dos dedos desplazan y un toque con dos dedos abre el teclado.
+
+Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Tab, Ctrl, Alt, Win, las flechas y F1 a F12. Ctrl, Alt y Win quedan pulsadas hasta la tecla siguiente: Ctrl y luego `c` copia.
 
 `Alt+Mayús` devuelve el teclado y el ratón a tu dispositivo, y otra vez al ordenador.
 
@@ -16,9 +18,9 @@ Con **ratón** o **panel táctil**: arrastrar mueve el puntero, tocar hace clic,
 - Tras varios PIN incorrectos, pulsa **Nuevo PIN** en la aplicación anfitriona.
 
 ## El tacto, el ratón o el teclado no hacen nada
-- Comprueba **Permitir control** para el dispositivo en la aplicación anfitriona.
+- Comprueba **Permitir ratón y tacto** y **Permitir escribir** para el dispositivo en la aplicación anfitriona.
 - Para escribir hace falta **Cifrado** (`--encrypt`).
-- En Linux hace falta acceso a `/dev/uinput`. Hasta reiniciar: `sudo setfacl -m u:$USER:rw /dev/uinput`. Esto permite que cualquier programa que ejecutes simule entradas.
+- En Linux hace falta acceso a `/dev/uinput`. Hasta reiniciar: `sudo setfacl -m u:$USER:rw /dev/uinput`. Esto permite que cualquier programa que ejecutes simule entradas. Después, detén e inicia el servidor.
 - En Wayland con varios monitores, elige en los ajustes de pantalla qué monitor cubre la pantalla táctil, o usa **ratón**.
 
 ## La imagen va lenta o borrosa
@@ -29,4 +31,4 @@ Con **ratón** o **panel táctil**: arrastrar mueve el puntero, tocar hace clic,
 En KDE, pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor. En otros sistemas, añade uno con el sistema o con un controlador de pantalla virtual.
 
 ## Dónde están tus datos
-El ordenador guarda los dispositivos vinculados y los ajustes en la carpeta `.commander` de tu carpeta personal. Cada navegador o aplicación guarda su propia vinculación. En **Ajustes** puedes exportarlos, importarlos y borrarlos.
+El ordenador guarda los dispositivos vinculados y los ajustes en la carpeta `.commander` de tu carpeta personal. Cada navegador o aplicación guarda su propia vinculación. En **Ajustes** puedes borrarlos, y exportar e importar los ajustes. Las vinculaciones nunca se exportan.

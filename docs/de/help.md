@@ -1,12 +1,14 @@
 ## Ein Gerät verbinden
 1. Auf dem Computer Commander starten und **Bildschirm freigeben** anklicken.
 2. Auf dem anderen Gerät den Code in der Host-App scannen oder die dort angezeigte Adresse für Gäste öffnen und die PIN eingeben.
-3. In der Host-App **Annehmen** anklicken. Ein gekoppeltes Gerät verbindet sich danach ohne Nachfrage.
+3. In der Host-App **Annehmen** anklicken. Ein gekoppeltes Gerät verbindet sich danach ohne Nachfrage. **Einmal erlauben** gilt, bis es sich trennt.
 
 ## Steuerung per Berührung
 Steht **Touch** auf **Touchscreen** (im **Menü**), wirken die Finger wie ein Touchscreen am Computer: bis zu zehn, also funktionieren Zoomen mit zwei Fingern und die Gesten des Desktops.
 
 Mit **Maus** oder **Trackpad**: Ziehen bewegt den Zeiger, Tippen klickt, Halten und Loslassen ist ein Rechtsklick, Halten und Ziehen zieht, zwei Finger scrollen, ein Zwei-Finger-Tipp öffnet die Tastatur.
+
+Bei geöffneter Bildschirmtastatur zeigt eine Leiste am oberen Rand Esc, Tab, Strg, Alt, Win, die Pfeile und F1 bis F12. Strg, Alt und Win bleiben bis zur nächsten Taste gedrückt: Strg, dann `c` kopiert.
 
 `Alt+Umschalt` gibt Tastatur und Maus an das Gerät zurück und dann wieder an den Computer.
 
@@ -16,9 +18,9 @@ Mit **Maus** oder **Trackpad**: Ziehen bewegt den Zeiger, Tippen klickt, Halten 
 - Nach mehreren falschen PINs in der Host-App **Neue PIN** drücken.
 
 ## Berührung, Maus oder Tippen tun nichts
-- In der Host-App **Steuerung erlauben** für das Gerät prüfen.
+- In der Host-App **Maus und Touch erlauben** und **Tippen erlauben** für das Gerät prüfen.
 - Zum Tippen braucht es **Verschlüsselt** (`--encrypt`).
-- Unter Linux ist Zugriff auf `/dev/uinput` nötig. Bis zum nächsten Neustart: `sudo setfacl -m u:$USER:rw /dev/uinput`. Damit kann jedes gestartete Programm Eingaben vortäuschen.
+- Unter Linux ist Zugriff auf `/dev/uinput` nötig. Bis zum nächsten Neustart: `sudo setfacl -m u:$USER:rw /dev/uinput`. Damit kann jedes gestartete Programm Eingaben vortäuschen. Danach den Server stoppen und starten.
 - Unter Wayland mit mehreren Monitoren in den Anzeigeeinstellungen wählen, welchen Monitor der Touchscreen abdeckt, oder **Maus** nehmen.
 
 ## Das Bild ist langsam oder unscharf
@@ -29,4 +31,4 @@ Mit **Maus** oder **Trackpad**: Ziehen bewegt den Zeiger, Tippen klickt, Halten 
 Unter KDE in der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben. Sonst einen mit dem System oder einem virtuellen Anzeigetreiber anlegen.
 
 ## Wo deine Daten liegen
-Der Computer speichert gekoppelte Geräte und Einstellungen im Ordner `.commander` im persönlichen Ordner. Jeder Browser und jede App speichert die eigene Kopplung. Unter **Einstellungen** lassen sie sich exportieren, importieren und löschen.
+Der Computer speichert gekoppelte Geräte und Einstellungen im Ordner `.commander` im persönlichen Ordner. Jeder Browser und jede App speichert die eigene Kopplung. Unter **Einstellungen** lassen sie sich löschen, und die Einstellungen exportieren und importieren. Kopplungen werden nie exportiert.

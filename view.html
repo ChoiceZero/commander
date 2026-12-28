@@ -36,10 +36,14 @@
   #menu label { display: flex; justify-content: space-between; gap: 1rem; align-items: center; min-height: 2.25rem; padding: 0 .75rem; }
   #menu small { padding: .5rem .75rem; color: var(--muted); border-top: 1px solid var(--outline); }
   #typing { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
+  /* At the top: an on-screen keyboard covers the bottom, and not every WebView says so. No `gap`: old WebViews. */
+  #keys { position: fixed; top: 4rem; left: 0; right: 0; display: flex; overflow-x: auto; padding: 0 .5rem; touch-action: pan-x; }
+  #keys button { flex: none; min-width: 2.75rem; padding: 0 .75rem; margin-right: .25rem; opacity: .8; user-select: none; -webkit-user-select: none; }
+  #keys button[aria-pressed=true] { background: var(--primary); color: #fff; opacity: 1; }
   .live main { display: none; }
   .live #stage { display: block; }
   .live #tools { display: flex; }
-  body:not(.live) #menu { display: none; }
+  body:not(.live) #menu, body:not(.live) #keys { display: none; }
 </style>
 <main>
 <form id="form">
@@ -61,6 +65,7 @@
   <button id="type" data-i18n-aria-label="keyboard" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h.01M10.2 9.5h.01M13.8 9.5h.01M17.5 9.5h.01M6.5 12.5h.01M10.2 12.5h.01M13.8 12.5h.01M17.5 12.5h.01M9 15.5h6"/></svg></button>
   <button id="toggle" aria-expanded="false" aria-controls="menu" data-i18n="guest.menu"></button>
 </div>
+<div id="keys" role="toolbar" data-i18n-aria-label="guest.keys" hidden></div>
 <div id="menu" hidden>
   <button id="keyboard" class="ghost" data-i18n="keyboard"></button>
   <button id="sound" class="ghost"></button>
@@ -185,18 +190,20 @@ function sound(muted) {
   video.play().catch(() => { video.muted = true; $('sound').textContent = t('guest.soundOn'); video.play().catch(() => {}); });
 }
 $('sound').onclick = () => { prefs.muted = !video.muted; save(); sound(prefs.muted); };
-$('keyboard').disabled = !secure;
 sound(prefs.muted);
+// Every way of typing asks this: hardware keys, the text box and the key bar.
+const canType = () => secure && prefs.keys && view.keyboard !== false;
 // As a touchscreen every finger goes to the host, so no gesture is left to open the keyboard.
 function hint() {
   $('hint').textContent = secure
     ? (prefs.touch === 'screen' ? '' : t('guest.hint.tap') + ' ') + t('guest.hint.toggle')
     : t('guest.hint.plain');
-  $('type').hidden = !mobile || !prefs.keys;
+  $('type').hidden = !mobile || !prefs.keys || view.keyboard === false;
+  $('keyboard').disabled = !canType();
+  if (!canType()) typing.blur();
 }
-hint();
 function keyboard() {
-  if (!secure || !prefs.keys) return;
+  if (!canType()) return;
   document.activeElement === typing ? typing.blur() : typing.focus();
 }
 $('keyboard').onclick = () => { menu(false); typing.focus(); };
@@ -211,10 +218,15 @@ const down = new Set();
 const touches = new Map();  // pointer id -> { i, x, y }, the fingers the host has on its screen
 let paused = false;  // Alt+Shift hands keyboard and pointer back to this device
 function releaseInput() {
+  letGo();
   for (const code of down) send({ t: 'key', code, down: false });
   down.clear();
   for (const finger of touches.values()) send({ t: 'touch', ...finger, down: false });
   touches.clear();
+  release();
+  clearTimeout(gesture?.timer);
+  gesture = null;
+  fingers.clear();
 }
 function onKey(e) {
   if (!document.body.classList.contains('live') || $('menu').contains(e.target)) return;
@@ -225,10 +237,11 @@ function onKey(e) {
     return;
   }
   // Soft keyboards report no usable key here; their text arrives as input events.
-  if (paused || !secure || !prefs.keys || !e.code || e.key === 'Unidentified' || e.isComposing) return;
+  if (paused || !canType() || !e.code || e.key === 'Unidentified' || e.isComposing) return;
   if (press) down.add(e.code); else if (!down.delete(e.code)) return;
   e.preventDefault();
   send({ t: 'key', code: e.code, down: press });
+  if (press && !/^(Control|Alt|Meta|Shift)/.test(e.code)) letGo();
 }
 addEventListener('keydown', onKey);
 addEventListener('keyup', onKey);
@@ -239,16 +252,57 @@ const tap = code => { send({ t: 'key', code, down: true }); send({ t: 'key', cod
 // It always starts with one space, so that Backspace has something to delete and is reported.
 let typed = [' '];
 const reset = () => { typing.value = ' '; typing.setSelectionRange(1, 1); typed = [' ']; };
-typing.onfocus = reset;
+typing.onfocus = () => { reset(); $('keys').hidden = false; };
+typing.onblur = () => { letGo(); $('keys').hidden = true; };
 typing.oninput = e => {
+  if (paused || !canType()) return reset();
   const now = Array.from(typing.value);
   let same = 0;
   while (same < typed.length && typed[same] === now[same]) same++;
   for (let i = same; i < typed.length; i++) tap('Backspace');
   if (now.length > same) send({ t: 'text', text: now.slice(same).join('') });
   typed = now;
+  if (letGo()) return reset();  // it was a shortcut, so there is no text to correct later
   if (!e.isComposing && (!now.length || now.length > 100)) reset();
 };
+
+// The keys that on-screen keyboards lack, shown while the text box has the focus.
+// Ctrl, Alt and Win stay down until the next key, or until they are tapped again.
+const modifiers = new Map();  // button -> key code
+const isHeld = button => button.getAttribute('aria-pressed') === 'true';
+function hold(button, press) {
+  const code = modifiers.get(button);
+  if (press) down.add(code); else down.delete(code);
+  button.setAttribute('aria-pressed', press);
+  send({ t: 'key', code, down: press });
+}
+function letGo() {
+  const pressed = [...modifiers.keys()].filter(isHeld);
+  for (const button of pressed) hold(button, false);
+  return pressed.length > 0;
+}
+for (const [label, code] of [['✕'], ['Esc', 'Escape'], ['Tab', 'Tab'], [t('key.ctrl'), 'ControlLeft'], ['Alt', 'AltLeft'],
+  ['Win', 'MetaLeft'], ['←', 'ArrowLeft'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ['→', 'ArrowRight'],
+  ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`])]) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  if (!code) button.setAttribute('aria-label', t('guest.closeKeyboard'));
+  if (/^Arrow/.test(code)) button.setAttribute('aria-label', t('key.' + code.slice(5).toLowerCase()));
+  if (/^(Control|Alt|Meta)/.test(code)) {
+    button.setAttribute('aria-pressed', false);
+    modifiers.set(button, code);
+  }
+  button.onmousedown = e => e.preventDefault();  // the text box keeps the focus, so the keyboard stays open
+  button.onclick = () => {
+    if (!code) return typing.blur();
+    if (paused || !canType()) return;
+    if (modifiers.has(button)) return hold(button, !isHeld(button));
+    tap(code);
+    letGo();
+  };
+  $('keys').append(button);
+}
+hint();
 
 // ---- touch, pen and mouse ----
 // As a touchscreen, each finger is a finger on the host. As a mouse or trackpad: drag moves the pointer, tap clicks, hold then lift right-clicks, hold then drag drags.
@@ -406,7 +460,7 @@ async function answer({ sdp, offer }) {
     channel.onopen = sendConfig;
     channel.onmessage = ({ data }) => {
       const message = JSON.parse(data);
-      if (message.t === 'view') { view = message; layout(); }
+      if (message.t === 'view') { view = message; layout(); hint(); }
     };
     // The host stopped sharing. It sends a new offer when it shares again.
     channel.onclose = () => { if (pc === peer) { dropVideo(); say(t('guest.waitShare')); } };
@@ -440,7 +494,7 @@ async function answer({ sdp, offer }) {
 async function handle(message) {
   if (message.token) {
     token = message.token;
-    localStorage.setItem('token', token);
+    if (!message.once) localStorage.setItem('token', token);  // allowed once: gone when this page closes
   }
   if (message.state === 'connected') show('connected', t('guest.waitShare'));
   else if (message.state === 'disconnected') show('disconnected', t('guest.disconnected'));

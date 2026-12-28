@@ -22,10 +22,10 @@ Sie geschehen nur, wenn du sie anforderst:
 
 ## Berechtigungen
 - **Bildschirmaufnahme** (Computer): Der Browser fragt bei jeder Freigabe.
-- **Mikrofon** (Linux, nur mit **Ton übertragen**): nimmt auf, was die Lautsprecher abspielen, nicht dein Mikrofon.
+- **Mikrofon** (Linux, nur mit **Ton übertragen**): nimmt auf, was die Lautsprecher abspielen, nicht dein Mikrofon. Um diese Quelle zu finden, öffnet der Browser kurz das Standardmikrofon und schließt es ungenutzt.
 - **Kamera** (Android): nur beim Scannen eines Kopplungscodes.
 - **Benachrichtigungen** (Android): zeigen, dass eine Verbindung im Hintergrund offen bleibt.
 - Android erlaubt den Apps außerdem, das Netzwerk zu nutzen, den Prozessor wach zu halten und diese Verbindung im Hintergrund zu führen.
 
 ## Löschen
-**Einstellungen**, dann **Daten löschen**, entfernt, was ein Browser oder eine App speichert. Das Löschen des Ordners `.commander` entfernt, was der Computer speichert. **Vergessen** in der Host-App beendet die Kopplung eines Geräts.
+**Einstellungen**, dann **Daten löschen**, entfernt, was ein Browser oder eine App speichert. Zuerst den Server stoppen. Das Löschen des Ordners `.commander` entfernt, was der Computer speichert. **Vergessen** in der Host-App beendet die Kopplung eines Geräts.

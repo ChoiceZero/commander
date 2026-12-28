@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -73,7 +74,7 @@ def call(path, data=None, key=None, headers=None):
         return error.code, None
 
 
-def inject(*events, key=None, host=None):
+def inject(*events, key=None, host=None, end=True):
     """Send events over the input socket, as the host app does. Returns the HTTP status."""
     port = srv.server_address[1]
     with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
@@ -89,6 +90,9 @@ def inject(*events, key=None, host=None):
             data, mask = json.dumps(event).encode(), b"\x01\x02\x03\x04"
             size = bytes([0x80 | len(data)]) if len(data) < 126 else b"\xfe" + len(data).to_bytes(2, "big")
             sock.sendall(b"\x81" + size + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data)))
+        if not end:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+            return status  # leaving resets the connection
         sock.sendall(b"\x88\x80" + bytes(4))  # close
         assert sock.recv(100) == b""  # the server has handled everything before it hangs up
     return status
@@ -169,7 +173,8 @@ assert answer["offer"] == "o1" and ".local" not in answer["sdp"]
 
 # input is clamped
 assert inject({"t": "scroll"}, {"t": "scroll", "dx": 0, "dy": 99, "pad": "x" * 200}, click) == 101
-assert srv.backend.events == [("scroll", 0, 20), ("move", 1.0, 0.0), ("button", 0, True), ("lift",)]  # bad one skipped
+# the bad one is skipped, and the button comes up with the host app gone
+assert srv.backend.events == [("scroll", 0, 20), ("move", 1.0, 0.0), ("button", 0, True), ("button", 0, False), ("lift",)]
 
 # multi-touch: ten fingers, clamped, and nothing stays down once the host app is gone
 srv.backend.events.clear()
@@ -200,6 +205,15 @@ assert screen.seen == [(0, "down", 1), (1, "down", 2), (0, "move", 2), (0, "up",
 assert not screen.fingers
 if ctypes.sizeof(ctypes.c_void_p) == 8:
     assert ctypes.sizeof(inputs.TouchInfo) == 144 and inputs.TouchInfo.touch_flags.offset == 96
+
+
+# the same when the socket breaks off instead of closing
+srv.backend.events.clear()
+inject(click, end=False)
+deadline = time.monotonic() + 5
+while ("lift",) not in srv.backend.events and time.monotonic() < deadline:
+    time.sleep(0.01)
+assert srv.backend.events[-2:] == [("button", 0, False), ("lift",)]
 
 # disconnect and connect, from both sides; each connect gets a new epoch
 epoch = devices()[0]["epoch"]
@@ -238,16 +252,46 @@ assert event(key) == {"state": "rejected"} and devices() == []
 key = call("/join", {"pin": srv.pin})[1]["key"]
 assert guest("disconnect", key) == 200 and devices() == []
 
+# allowed once: not saved, may come back while its session lives, and has to ask again after that
+def once():
+    key = call("/join", {"pin": srv.pin})[1]["key"]
+    device_id = devices()[0]["id"]
+    assert control("once", device_id) == 200
+    event(key)
+    accepted = event(key)
+    assert accepted["state"] == "connected" and accepted["once"] and devices()[0]["once"]
+    assert json.loads(store.read_text()) == {}
+    return key, device_id, accepted["token"]
+
+
+key, device_id, token = once()
+assert guest("connect", key) == 200  # a new quality setting
+key = call("/join", {"token": token})[1]["key"]  # the network was gone for a moment
+assert control("disconnect", device_id) == 200
+event(key)
+assert event(key) == {"state": "forgotten"} and devices() == [] and call("/join", {"token": token})[0] == 401
+key, device_id, token = once()
+assert guest("leave", key) == 200 and devices() == [] and call("/join", {"token": token})[0] == 401
+key, device_id, token = once()
+srv.sessions[key]["seen"] -= srv.close_delay + 1
+assert devices() == [] and call("/join", {"token": token})[0] == 401
+
 # wrong PINs lock the address out, even for the right PIN afterwards
 wrong = "000000" if srv.pin != "000000" else "111111"
 assert [call("/join", {"pin": wrong})[0] for _ in range(5)] == [403] * 5
 assert call("/join", {"pin": srv.pin})[0] == 429
 srv.shutdown()
 
+# a damaged list of devices is set aside, and the server starts
+for damaged in ("{", "[]", '{"a": {"name": "x"}}', '{"a": 1}'):
+    store.write_text(damaged)
+    assert commander.read_devices(store) == {} and not store.exists()
+    assert store.with_name("devices.json.damaged").read_text() == damaged
+
 # addresses typed into the guest app
-assert guest_app.parse(" 192.168.1.5 ") == ("192.168.1.5", 8080)
-assert guest_app.parse("https://pc.local:9000/") == ("pc.local", 9000)
-assert guest_app.parse("a b") is None and guest_app.parse("--flag") is None
+assert guest_app.parse(" 192.168.1.5 ") == ("192.168.1.5", 8080, False)
+assert guest_app.parse("https://PC.local:09000/") == ("pc.local", 9000, True)
+assert not any(map(guest_app.parse, ("a b", "--flag", "", "pc:0", "pc:70000", "a" * 300)))
 
 # new PIN unlocks, quit stops; only the host may do either
 srv = start(store)
@@ -280,6 +324,38 @@ else:
     assert len(list(inputs.keystrokes(spanish, "á"))) == 2  # dead key, then a
     assert list(inputs.keystrokes(spanish, "\U0001F600")) == []
 
+# Windows: text is sent as characters, but as keys while Ctrl is held, or programs would not see a shortcut
+class User32:
+    sent = []
+
+    def SendInput(self, count, event, size):
+        key = event._obj.union.key
+        self.sent.append((key.scan, key.flags))
+
+    def VkKeyScanW(self, unit):
+        return {ord("c"): 0x43, ord("?"): 0x1BF}.get(unit, -1)
+
+    def MapVirtualKeyW(self, key, kind):
+        return {0x43: 0x2E, 0xBF: 0x35}[key]
+
+    def SetProcessDPIAware(self): pass
+
+    def InitializeTouchInjection(self, count, feedback): pass
+
+
+if os.name != "nt":
+    ctypes.windll = types.SimpleNamespace(user32=User32())
+    windows = inputs.WinInput()
+    windows.text("c")
+    assert User32.sent == [(ord("c"), 4), (ord("c"), 6)]
+    windows.key("ControlLeft", True)
+    User32.sent.clear()
+    windows.text("c?ñ")
+    assert User32.sent == [(0x2E, 8), (0x2E, 10), (0x2A, 8), (0x35, 8), (0x35, 10), (0x2A, 10), (ord("ñ"), 4), (ord("ñ"), 6)]
+    windows.key("ControlLeft", False)
+    assert not windows.modifiers
+    del ctypes.windll
+
 # the built app: its role is not passed on to the server, which would refuse it
 import commander as built  # noqa: E402
 seen, arguments = [], sys.argv
@@ -295,6 +371,11 @@ if sys.platform == "linux":
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
     entry = commander.autostart("commander-test", ["/a b/server.py"], True)
     assert '"/a b/server.py"' in entry.read_text()
+    # what the desktop reads back: first the file's own escapes, then Exec's
+    commander.autostart("commander-test", ['/a%f $x`"\\'], True)
+    line = entry.read_text().split("Exec=")[1].strip().replace("\\\\", "\\").replace("%%", "%")
+    read = subprocess.run(["sh", "-c", f"printf '%s\\n' {line}"], capture_output=True, text=True, check=True).stdout
+    assert read.splitlines()[1] == '/a%f $x`"\\'
     assert not commander.autostart("commander-test", [], False).exists()
 
 # encryption: one port, guests are sent to HTTPS, and typing works
@@ -316,7 +397,7 @@ else:
     with urllib.request.urlopen(f"https://127.0.0.1:{port}/", context=context, timeout=5) as page_:
         assert b"<title>Commander</title>" in page_.read()
     assert inject(*typing) == 101  # the host app itself stays on localhost
-    assert srv.backend.events == [("key", "KeyA", True), ("text", "hi"), ("lift",)]
+    assert srv.backend.events == [("key", "KeyA", True), ("text", "hi"), ("key", "KeyA", False), ("lift",)]
     # the guest app sees the same certificate and computes the same key hash as openssl
     der = guest_app.certificate("127.0.0.1", port)
     assert hashlib.sha256(der).hexdigest().upper() == tls[1]
@@ -391,17 +472,43 @@ prefs.apply_import({}, replace=True)
 assert entries.pop("commander-host") is False
 prefs.apply_import({}, replace=False)
 assert "commander-host" not in entries  # never ticked here: the command line's entry stays
-prefs.clear()
-assert not any(prefs.DATA.iterdir())
+(prefs.DATA / "guest-profile").mkdir()
+assert prefs.clear() and not any(prefs.DATA.iterdir())
+
+# every page's script runs after common.js in one scope: a name declared in both stops the whole page
+if shutil.which("node"):
+    for source in ("view.html", "host.html", "pages.html"):
+        text = Path(__file__).with_name(source).read_text(encoding="utf-8")
+        own = "\n".join(re.findall(r"<script>\n(.*?)</script>", text, re.S))
+        own = re.sub(r"__[A-Z]+__", "null", own.replace("__SCRIPT__", ""))
+        assert own.strip()
+        subprocess.run(["node", "--check", "-"], input=bundle.script() + own, text=True, encoding="utf-8", check=True)
 
 # update check: nightly sorts below its release, and 0.0.10 above 0.0.9
 if shutil.which("node"):
     script = Path(__file__).with_name("common.js").read_text(encoding="utf-8")
-    functions = script[script.index("function rank("):script.index("async function releases(")]
+    functions = (script[script.index("function rank("):script.index("async function releases(")]
+                 + script[script.index("const flavour ="):script.index("// Off unless the user")])
     subprocess.run(["node", "-e", functions + """
 const assert = require('assert');
 assert(newer('0.0.10', '0.0.9') && newer('0.0.2', '0.0.2-nightly.3') && newer('0.0.2-nightly.10', '0.0.2-nightly.9'));
-assert(!newer('0.0.1', '0.0.1') && !newer('0.0.2-nightly.1', '0.0.2') && !newer('junk', '0.0.1'));"""], check=True)
+assert(!newer('0.0.1', '0.0.1') && !newer('0.0.2-nightly.1', '0.0.2') && !newer('junk', '0.0.1'));
+const list = ['0.0.2-nightly.9', '0.0.2-beta.3', '0.0.1'].map(tag => ({ tag, pre: tag.includes('-') }));
+const APP = {}, offered = version => (APP.version = version, newest(list)?.tag);
+assert.deepEqual(['0.0.0', '0.0.1', '0.0.2-beta.1', '0.0.2-nightly.1'].map(offered),
+  ['0.0.1', undefined, '0.0.2-beta.3', '0.0.2-nightly.9']);"""], check=True)
+    # settings files: every field is checked
+    script = Path(__file__).with_name("pages.html").read_text(encoding="utf-8")
+    functions = script[script.index("const KEYS ="):script.index("function apply(")]
+    subprocess.run(["node", "-e", "const STRINGS = {en: {}, es: {}}, native = null;" + functions + """
+const assert = require('assert');
+const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
+const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
+for (const good of [file({ prefs: '{"fps":"30","keys":false}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1' })),
+  file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
+for (const bad of ['', '[]', file({ prefs: '{"fps":"1e9"}' }), file({ prefs: '{"other":1}' }), file({ prefs: '[]' }), file({ lang: 'constructor' }),
+  file(device({ width: 0 })), file(device({ left: '50' })), file(device({ constructor: 1 })), file({ token: 'x' }),
+  file({}, { auto: 'yes' }), file({}, { lang: 'xx' }), file({}, { address: 'a'.repeat(301) })]) assert.equal(parseImport(bad), 'data.invalid', bad);"""], check=True)
 
 # release versions
 sys.path.insert(0, str(Path(__file__).with_name(".github") / "scripts"))

@@ -84,16 +84,13 @@ function markdown(text) {
 const doc = name => markdown((DOCS[LANG] || DOCS.en)[name]);
 
 // ---- settings that both the browser and the Android apps have ----
-const state = () => native ? JSON.parse(native.state()) : { theme: pref('theme'), lang: pref('lang') };
+const state = () => native ? JSON.parse(native.state()) : { theme: query.get('theme') || pref('theme') };
 function setLook(name, value) {
-  if (native) {
-    native.set(name, value);
-    query.set(name, value);
-    location.search = query;
-  } else {
-    localStorage.setItem(name, value);
-    location.reload();
-  }
+  if (native) return native.apply(JSON.stringify({ [name]: value }), false);  // opens this screen again
+  localStorage.setItem(name, value);
+  if (!query.has(name)) return location.reload();
+  query.set(name, value);  // the address says which one to use, and would win
+  location.search = query;
 }
 const languageField = () => field(t('settings.language'),
   choice(LANG, Object.keys(STRINGS).map(l => [l, STRINGS[l]['language.name']]), v => setLook('lang', v)));
@@ -102,7 +99,18 @@ const themeField = () => field(t('settings.theme'),
 
 // ---- export, import, clear. Never the pairing token, PINs or certificates. ----
 const KEYS = /^(name|lang|theme|prefs|updates|device:[0-9a-f]{16})$/;
-const APP_KEYS = { auto: 'boolean', background: 'boolean', address: 'string', theme: 'string', lang: 'string' };
+const oneOf = (...values) => v => values.includes(v);
+const between = (low, high) => v => typeof v === 'number' && v >= low && v <= high;
+const flag = oneOf(true, false), themes = oneOf('', 'light', 'dark'), languages = Object.keys(STRINGS);
+// What each saved setting may hold: a file from elsewhere must not put anything else into the pages that use them.
+const APP_KEYS = { auto: flag, background: flag, address: v => typeof v === 'string' && v.length <= 300, theme: themes,
+                   lang: oneOf('', ...languages) };
+const PREFS = { touch: oneOf('screen', 'direct', 'trackpad'), fps: oneOf('60', '30', '15'), mbps: oneOf('40', '20', '8', '3'),
+                scale: oneOf('1', '0.75', '0.5'), codec: oneOf('', 'H264', 'VP8', 'VP9'), pointer: flag, pen: flag, keys: flag,
+                muted: flag };
+const DEVICE = { screen: v => typeof v === 'string' && /^\d{0,2}$/.test(v), control: flag, pointer: flag, keyboard: flag,
+                 left: between(0, 99), top: between(0, 99), width: between(1, 100), height: between(1, 100),
+                 rotate: oneOf(0, 90, 180, 270), flip: flag, brightness: between(-50, 50), contrast: between(-50, 50) };
 function collect() {
   const settings = {};
   for (const key of Object.keys(localStorage)) if (KEYS.test(key)) settings[key] = localStorage.getItem(key);
@@ -111,16 +119,14 @@ function collect() {
   return data;
 }
 const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const fits = (checks, v) => record(v) && Object.entries(v).every(([k, value]) => Object.keys(checks).includes(k) && checks[k](value));
 function valid(key, value) {
   if (!KEYS.test(key) || typeof value !== 'string' || value.length > 2000) return false;
   if (key === 'name') return value.length <= 40;
-  if (key === 'lang') return value in STRINGS;
-  if (key === 'theme') return ['', 'light', 'dark'].includes(value);
+  if (key === 'lang') return languages.includes(value);
+  if (key === 'theme') return themes(value);
   if (key === 'updates') return ['on', 'off'].includes(value);
-  try {
-    const parsed = JSON.parse(value);
-    return record(parsed) && Object.values(parsed).every(v => ['string', 'number', 'boolean'].includes(typeof v));
-  } catch { return false; }
+  try { return fits(key === 'prefs' ? PREFS : DEVICE, JSON.parse(value)); } catch { return false; }
 }
 // The data, or the key of the message saying why not. Everything is checked before anything changes.
 function parseImport(text) {
@@ -129,14 +135,13 @@ function parseImport(text) {
   if (!record(data) || data.app !== 'commander' || !Number.isInteger(data.formatVersion)) return 'data.invalid';
   if (data.formatVersion > 1) return 'data.newer';
   if (!record(data.settings) || !Object.entries(data.settings).every(([k, v]) => valid(k, v))) return 'data.invalid';
-  if (data.native !== undefined && !(record(data.native) && Object.entries(data.native).every(
-    ([k, v]) => k in APP_KEYS && typeof v === APP_KEYS[k] && String(v).length <= 200))) return 'data.invalid';
+  if (data.native !== undefined && !fits(APP_KEYS, data.native)) return 'data.invalid';
   return data;
 }
 function apply(data, replace) {
   if (replace) for (const key of Object.keys(localStorage)) if (KEYS.test(key)) localStorage.removeItem(key);
   for (const [key, value] of Object.entries(data.settings)) localStorage.setItem(key, value);
-  if (native) for (const [key, value] of Object.entries(data.native || {})) native.set(key, String(value));
+  if (native) native.apply(JSON.stringify(data.native || {}), replace);
 }
 function download() {
   const text = JSON.stringify(collect(), null, 2);
@@ -150,8 +155,8 @@ function imported(text) {
   const data = parseImport(text), box = document.getElementById('asked');
   if (typeof data === 'string') return void box.replaceChildren(el('p', { textContent: t(data), role: 'alert' }));
   const done = replace => () => {
-    apply(data, replace);
     box.replaceChildren(el('p', { textContent: t('data.imported'), role: 'status' }));
+    apply(data, replace);
   };
   box.replaceChildren(el('div', { className: 'row' }, button('data.merge', done(false)), button('data.replace', done(true)),
     button('cancel', () => box.replaceChildren())));
@@ -214,7 +219,7 @@ const PAGES = {
     const name = el('input', { maxLength: 40, value: pref('name'), oninput: () => localStorage.setItem('name', name.value) });
     return [
       el('h2', { textContent: t('setup.title') }),
-      el('p', { textContent: t('setup.' + role) }),
+      el('p', { textContent: t(native && !state().camera ? 'setup.appTyped' : 'setup.' + role) }),
       card(languageField(), themeField(), ...(role === 'guest' ? [field(t('guest.name'), name)] : [])),
       el('div', { className: 'row' }, button('setup.done', finish, 'primary'), button('setup.skip', finish, 'ghost')),
     ];
@@ -247,7 +252,7 @@ const PAGES = {
         : offline ? [] : [el('p', { textContent: t('changelog.empty') })]));
     releases().then(found => show(found), error => {
       console.error(error);
-      show(JSON.parse(pref('releases') || '[]'), true);
+      show(cachedReleases(), true);
     });
     return [list, el('p', {}, link(t('changelog.web'), APP.repository + '/releases'))];
   },

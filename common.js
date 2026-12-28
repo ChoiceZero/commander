@@ -54,12 +54,21 @@ async function releases() {
   if (!response.ok) throw new Error(`GitHub ${response.status}`);
   const list = (await response.json()).filter(r => !r.draft).map(r => ({
     tag: r.tag_name, date: (r.published_at || '').slice(0, 10), notes: r.body || '', url: r.html_url, pre: r.prerelease }));
-  localStorage.setItem('releases', JSON.stringify(list));
+  store('releases', JSON.stringify(list));
   return list;
 }
-// The newest release above this version, or null. Nightly builds are offered only to nightly builds.
+// Without storage (a full or blocked one) the check still works, it only remembers nothing.
+function store(name, value) { try { localStorage.setItem(name, value); } catch (error) { console.error(error); } }
+function cachedReleases() {
+  try {
+    const list = JSON.parse(pref('releases') || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+// The newest release above this version, or null. Nightly builds are offered only to nightly builds, beta to beta.
+const flavour = version => (/-([a-z]+)\./.exec(version) || [])[1];
 function newest(list) {
-  return list.filter(r => (APP.version.includes('-') || !r.pre) && newer(r.tag, APP.version))
+  return list.filter(r => (flavour(r.tag) ? flavour(r.tag) === flavour(APP.version) : !r.pre) && newer(r.tag, APP.version))
     .sort((a, b) => newer(a.tag, b.tag) ? -1 : 1)[0] || null;
 }
 // Off unless the user turned it on. Silent when it fails; `show` gets the release if there is one.
@@ -67,10 +76,10 @@ async function dailyUpdate(show) {
   if (pref('updates') !== 'on' || !rank(APP.version)) return;
   let list;
   if (Date.now() - Number(pref('checked')) > 864e5) {
-    localStorage.setItem('checked', Date.now());
+    store('checked', Date.now());
     list = await releases().catch(() => null);
   }
-  const found = newest(list || JSON.parse(pref('releases') || '[]'));
+  const found = newest(list || cachedReleases());
   if (found) show(found);
 }
 

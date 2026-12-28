@@ -22,10 +22,10 @@ These happen only if you ask for them:
 
 ## Permissions
 - **Screen capture** (computer): the browser asks each time you share.
-- **Microphone** (Linux, only with **Send sound**): used to capture what the speakers play, not your microphone.
+- **Microphone** (Linux, only with **Send sound**): used to capture what the speakers play, not your microphone. To find that source, the browser opens the default microphone for a moment and closes it unused.
 - **Camera** (Android): only while you scan a pairing code.
 - **Notifications** (Android): shows that a connection stays open in the background.
 - Android also lets the apps use the network, keep the processor awake and run that connection in the background.
 
 ## Deleting it
-**Settings**, then **Clear data**, deletes what a browser or app keeps. Removing the `.commander` folder deletes what the computer keeps. **Forget** in the host app ends a device's pairing.
+**Settings**, then **Clear data**, deletes what a browser or app keeps. Stop the server first. Removing the `.commander` folder deletes what the computer keeps. **Forget** in the host app ends a device's pairing.

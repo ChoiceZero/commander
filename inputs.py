@@ -214,6 +214,7 @@ class WinInput(Touches):
 
         super().__init__()
         self.keeper = None
+        self.modifiers = set()
         user32 = ctypes.windll.user32
         user32.SetProcessDPIAware()  # touches are placed in real pixels
         user32.InitializeTouchInjection(10, 1)
@@ -285,10 +286,22 @@ class WinInput(Touches):
         extended = name in _EXTENDED
         scan = _EXTENDED[name][1] if extended else KEYCODES[name]
         self._key(scan, 0x0008 | (0x0001 if extended else 0) | (0 if down else 0x0002))  # scancode
+        if name.startswith(("Control", "Alt", "Meta")):
+            (self.modifiers.add if down else self.modifiers.discard)(name)
 
     def text(self, text):
+        user32 = ctypes.windll.user32
         units = text.replace("\n", "\r").encode("utf-16-le")
         for (unit,) in struct.iter_unpack("<H", units):
+            # Shortcuts such as Ctrl+C need the real key: programs ignore a modifier held over a unicode event.
+            key = user32.VkKeyScanW(unit) & 0xFFFF if self.modifiers else 0xFFFF
+            if key < 0x200:  # no modifier (0) or Shift (1) in the high byte; -1 if the layout lacks it
+                scans = [*([0x2A] if key & 0x100 else []), user32.MapVirtualKeyW(key & 0xFF, 0)]
+                for scan in scans:
+                    self._key(scan, 0x0008)
+                for scan in reversed(scans):
+                    self._key(scan, 0x000A)
+                continue
             self._key(unit, 0x0004)  # unicode
             self._key(unit, 0x0006)
 
@@ -305,14 +318,19 @@ def open_input():
         return None, f"View only: cannot open /dev/uinput ({error.strerror}). See README."
 
 
-def apply_input(backend, event, keyboard):
-    """Check one event from a guest, then inject it. Keys are accepted only if `keyboard` is true."""
+def apply_input(backend, event, keyboard, held):
+    """Check one event from a guest, then inject it. Keys are accepted only if `keyboard` is true.
+    `held` collects what is down, as (method, name), for the caller to release."""
+    def press(method, name, down):
+        method(name, down)
+        (held.add if down else held.discard)((method, name))
+
     kind = event["t"]
     if kind == "scroll":
         backend.scroll(*(max(-20, min(20, int(event[k]))) for k in ("dx", "dy")))
     elif kind == "key":
         if keyboard and event["code"] in KEYCODES:
-            backend.key(event["code"], bool(event["down"]))
+            press(backend.key, event["code"], bool(event["down"]))
     elif kind == "text":
         if keyboard:
             backend.text(str(event["text"])[:1000])
@@ -326,4 +344,4 @@ def apply_input(backend, event, keyboard):
         if kind in ("down", "up"):
             button = int(event["b"])
             if button in (0, 1, 2):
-                backend.button(button, kind == "down")
+                press(backend.button, button, kind == "down")

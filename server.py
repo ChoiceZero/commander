@@ -44,6 +44,22 @@ def private_write(path, text):
     os.replace(temp, path)
 
 
+def read_devices(store):
+    """id -> {"name", "token"}. A damaged file is set aside: its devices pair again, and the server still starts."""
+    try:
+        devices = json.loads(store.read_text(encoding="utf-8"))
+        if all(isinstance(d["name"], str) and isinstance(d["token"], str) for d in devices.values()):
+            return devices
+    except FileNotFoundError:
+        return {}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    aside = store.with_name(store.name + ".damaged")
+    os.replace(store, aside)
+    print(f"The list of paired devices was damaged and is now {aside}. Devices must pair again.")
+    return {}
+
+
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -72,10 +88,7 @@ class Server(ThreadingHTTPServer):
         self.epoch = 0  # a new value makes the host page start a fresh video connection
         self.sessions = {}  # session key -> session
         self.store = store
-        try:
-            self.devices = json.loads(store.read_text(encoding="utf-8"))  # id -> {"name", "token"}
-        except FileNotFoundError:
-            self.devices = {}
+        self.devices = read_devices(store)  # "once" marks one that is not saved and ends with its session
 
     def new_pin(self):
         self.pin = f"{secrets.randbelow(10**6):06}"
@@ -107,7 +120,7 @@ class Server(ThreadingHTTPServer):
         self.changed.notify_all()
 
     def save(self):
-        private_write(self.store, json.dumps(self.devices))
+        private_write(self.store, json.dumps({i: d for i, d in self.devices.items() if not d.get("once")}))
 
     def find(self, device_id):
         return next((s for s in self.sessions.values() if s["id"] == device_id), None)
@@ -119,6 +132,18 @@ class Server(ThreadingHTTPServer):
         session["state"] = state
         session["queue"].put({"state": state, **extra})
         self.bump()
+
+    def end(self, key):
+        """The guest is gone. One that was allowed once has to ask again."""
+        device_id = self.sessions.pop(key)["id"]
+        if self.devices.get(device_id, {}).get("once"):
+            del self.devices[device_id]
+
+    def disconnect(self, session):
+        if self.devices[session["id"]].get("once"):
+            self.forget(session["id"])
+        else:
+            self.set_state(session, "disconnected")
 
     def forget(self, device_id):
         if self.devices.pop(device_id, None):
@@ -142,9 +167,10 @@ class Server(ThreadingHTTPServer):
         """What the host app shows: every live guest, then paired devices that are offline."""
         oldest = time.monotonic() - self.close_delay
         for key in [k for k, s in self.sessions.items() if s["seen"] < oldest]:
-            del self.sessions[key]
+            self.end(key)
         live = [{"id": s["id"], "name": s["name"], "ip": s["client_ip"], "state": s["state"],
-                 "epoch": s["epoch"], "answer": s["answer"], "paired": s["id"] in self.devices}
+                 "epoch": s["epoch"], "answer": s["answer"], "paired": s["id"] in self.devices,
+                 "once": self.devices.get(s["id"], {}).get("once", False)}
                 for s in self.sessions.values() if s["state"] not in ("rejected", "forgotten")]
         online = {d["id"] for d in live}
         return live + [{"id": i, "name": d["name"], "state": "offline", "paired": True}
@@ -262,23 +288,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         self.connection.settimeout(None)
-        while len(head := self.rfile.read(2)) == 2:
-            opcode, length = head[0] & 0x0F, head[1] & 0x7F
-            if length == 126:
-                length = int.from_bytes(self.rfile.read(2), "big")
-            # Stop on close, and on frames a browser never sends here: unmasked or over 64 KiB.
-            if opcode == 8 or length == 127 or not head[1] & 0x80:
-                break
-            mask, data = self.rfile.read(4), self.rfile.read(length)
-            if opcode != 1 or not self.server.backend:
-                continue
-            try:
-                event = json.loads(bytes(byte ^ mask[i & 3] for i, byte in enumerate(data)))
-                apply_input(self.server.backend, event, keyboard=bool(self.server.tls))
-            except (ValueError, KeyError, TypeError, AttributeError):
-                pass  # one bad event must not cut off the rest
-        if self.server.backend:
-            self.server.backend.lift()  # no finger stays down after the host app is gone
+        backend, held = self.server.backend, set()
+        try:
+            while len(head := self.rfile.read(2)) == 2:
+                opcode, length = head[0] & 0x0F, head[1] & 0x7F
+                if length == 126:
+                    length = int.from_bytes(self.rfile.read(2), "big")
+                # Stop on close, and on frames a browser never sends here: unmasked or over 64 KiB.
+                if opcode == 8 or length == 127 or not head[1] & 0x80:
+                    break
+                mask, data = self.rfile.read(4), self.rfile.read(length)
+                if opcode != 1 or not backend:
+                    continue
+                try:
+                    event = json.loads(bytes(byte ^ mask[i & 3] for i, byte in enumerate(data)))
+                    apply_input(backend, event, bool(self.server.tls), held)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass  # one bad event must not cut off the rest
+        finally:  # nothing stays down after the host app is gone, however it went
+            for press, name in held:
+                press(name, False)
+            if backend:
+                backend.lift()
 
     def do_POST(self):
         try:
@@ -337,14 +368,14 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, {}
             action, paired = data["action"], session["id"] in server.devices
             if action == "leave" or (action == "disconnect" and session["state"] == "pending"):
-                del server.sessions[self.headers["X-Key"]]
+                server.end(self.headers["X-Key"])
                 server.bump()
             elif action == "unpair":
                 server.forget(session["id"])
             elif action == "connect" and paired:
                 server.set_state(session, "connected")
             elif action == "disconnect" and paired:
-                server.set_state(session, "disconnected")
+                server.disconnect(session)
             else:
                 return 409, {}
             return 200, {}
@@ -365,17 +396,17 @@ class Handler(BaseHTTPRequestHandler):
         state = session and session["state"]
         if action == "forget":
             server.forget(device_id)
-        elif action == "accept" and state == "pending":
-            token = secrets.token_urlsafe(24)
-            server.devices[device_id] = {"name": session["name"], "token": digest(token)}
+        elif action in ("accept", "once") and state == "pending":
+            token, once = secrets.token_urlsafe(24), action == "once"
+            server.devices[device_id] = {"name": session["name"], "token": digest(token), "once": once}
             server.save()
-            server.set_state(session, "connected", token=token)
+            server.set_state(session, "connected", token=token, once=once)
         elif action == "reject" and state == "pending":
             server.set_state(session, "rejected")
         elif action == "connect" and state == "disconnected":
             server.set_state(session, "connected")
         elif action == "disconnect" and state == "connected":
-            server.set_state(session, "disconnected")
+            server.disconnect(session)
         else:
             return 409, {}
         return 200, {}
@@ -568,14 +599,16 @@ def autostart(name, arguments, enabled):
         path, python = folder / f"{name}.bat", Path(sys.executable)
         if not getattr(sys, "frozen", False):
             python = python.with_name("pythonw.exe")  # no console window
-        content = f'@start "" {subprocess.list2cmdline([str(python), *arguments])}\n'
+        line = subprocess.list2cmdline([str(python), *arguments]).replace("%", "%%")
+        content = f'@chcp 65001 >nul\n@start "" {line}\n'  # UTF-8: the path may have letters like "ñ"
     elif sys.platform == "darwin":
         path = Path.home() / "Library/LaunchAgents" / f"{name}.plist"
         content = plistlib.dumps({"Label": name, "ProgramArguments": [sys.executable, *arguments],
                                   "RunAtLoad": True}).decode()
     else:
         path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart" / f"{name}.desktop"
-        command = " ".join('"' + a.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # Quoted for Exec, then escaped once more because every value in the file is.
+        command = " ".join('"' + re.sub(r'(["`$\\])', r"\\\1", a).replace("\\", "\\\\").replace("%", "%%") + '"'
                            for a in (program(), *arguments))
         content = f"[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n"
     if enabled:

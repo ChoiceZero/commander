@@ -22,10 +22,10 @@ Solo ocurren si tú las pides:
 
 ## Permisos
 - **Captura de pantalla** (ordenador): el navegador la pide cada vez que compartes.
-- **Micrófono** (Linux, solo con **Enviar sonido**): se usa para capturar lo que suena por los altavoces, no tu micrófono.
+- **Micrófono** (Linux, solo con **Enviar sonido**): se usa para capturar lo que suena por los altavoces, no tu micrófono. Para encontrar esa fuente, el navegador abre un momento el micrófono predeterminado y lo cierra sin usarlo.
 - **Cámara** (Android): solo mientras escaneas un código de vinculación.
 - **Notificaciones** (Android): muestran que una conexión sigue abierta en segundo plano.
 - Android también permite a las aplicaciones usar la red, mantener activo el procesador y mantener esa conexión en segundo plano.
 
 ## Cómo borrarlo
-**Ajustes** y **Borrar datos** elimina lo que guarda un navegador o una aplicación. Borrar la carpeta `.commander` elimina lo que guarda el ordenador. **Olvidar** en la aplicación anfitriona anula la vinculación de un dispositivo.
+**Ajustes** y **Borrar datos** elimina lo que guarda un navegador o una aplicación. Detén antes el servidor. Borrar la carpeta `.commander` elimina lo que guarda el ordenador. **Olvidar** en la aplicación anfitriona anula la vinculación de un dispositivo.

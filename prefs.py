@@ -1,4 +1,5 @@
 """Language, theme and the data the Tk windows keep. No Tk here, so the tests can use it."""
+import functools
 import json
 import locale
 import os
@@ -39,6 +40,7 @@ def output(*command_line):
         return ""
 
 
+@functools.lru_cache(None)  # asked for every text, and on macOS it runs a program
 def system_language():
     if sys.platform == "win32":
         import ctypes
@@ -49,9 +51,10 @@ def system_language():
 
 
 def language():
-    for tag in (read("settings").get("lang"), system_language()):
-        if str(tag or "")[:2].lower() in STRINGS:
-            return tag[:2].lower()
+    for ask in (lambda: read("settings").get("lang"), system_language):
+        code = str(ask() or "")[:2].lower()
+        if code in STRINGS:
+            return code
     return "en"
 
 
@@ -116,7 +119,7 @@ def parse_import(text):
     desktop = data.get("desktop")
     if not isinstance(desktop, dict) or not all(
             name in FILES and isinstance(values, dict) and all(
-                key in FILES[name][1] and type(value) is FILES[name][1][key] and len(str(value)) <= 200
+                key in FILES[name][1] and type(value) is FILES[name][1][key] and len(str(value)) <= 300  # the longest address
                 for key, value in values.items())
             for name, values in desktop.items()):
         return "data.invalid"
@@ -136,9 +139,12 @@ def apply_import(desktop, replace):
 
 
 def clear():
+    """True if everything is gone. A guest window that is still open can keep its files on Windows."""
     autostart("commander-guest", command("guest")[1:], False)
     if read("host").get("boot"):
         autostart("commander-host", command("host")[1:], False)
     for file, _ in FILES.values():
         (DATA / file).unlink(missing_ok=True)
-    shutil.rmtree(DATA / "guest-profile", ignore_errors=True)  # the guest window's pairing
+    profile = DATA / "guest-profile"  # the guest window's pairing
+    shutil.rmtree(profile, ignore_errors=True)
+    return not profile.exists()

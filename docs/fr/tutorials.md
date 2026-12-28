@@ -5,10 +5,12 @@
 4. Cliquez sur **Accepter**. Le téléphone affiche votre écran.
 
 ## Contrôler l’ordinateur au toucher
-1. Laissez **Chiffré** activé dans la fenêtre de contrôle du serveur pour pouvoir saisir du texte.
-2. Connectez le téléphone ou la tablette comme ci-dessus.
-3. Touchez et pincez l’image. L’ordinateur réagit comme à un écran tactile.
-4. Ouvrez **Menu**, puis **Clavier**, et tapez. Le texte apparaît sur l’ordinateur.
+1. Utilisez un ordinateur sous Windows ou Linux : un Mac ne fait qu’afficher son écran. Sous Linux, autorisez d’abord `/dev/uinput` comme l’explique l’Aide.
+2. Laissez **Chiffré** activé dans la fenêtre de contrôle du serveur pour pouvoir saisir du texte.
+3. Connectez le téléphone ou la tablette comme ci-dessus.
+4. Dans **Menu**, réglez **Tactile** sur **écran tactile**.
+5. Touchez et pincez l’image. L’ordinateur réagit comme à un écran tactile.
+6. Ouvrez **Menu**, puis **Clavier**, et tapez. Le texte apparaît sur l’ordinateur.
 
 ## Obtenir un véritable écran supplémentaire sous KDE
 1. Installez `krfb`.

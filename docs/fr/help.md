@@ -1,12 +1,14 @@
 ## Connecter un appareil
 1. Sur l’ordinateur, démarrez Commander et cliquez sur **Partager un écran**.
 2. Sur l’autre appareil, scannez le code de l’application hôte, ou ouvrez l’adresse pour les invités qu’elle affiche et saisissez le PIN.
-3. Cliquez sur **Accepter** dans l’application hôte. Un appareil appairé se connecte ensuite sans demander.
+3. Cliquez sur **Accepter** dans l’application hôte. Un appareil appairé se connecte ensuite sans demander. **Autoriser une fois** le laisse entrer jusqu’à sa déconnexion.
 
 ## Contrôle tactile
 Avec **Tactile** réglé sur **écran tactile** (dans **Menu**), vos doigts agissent comme un écran tactile sur l’ordinateur : jusqu’à dix, le pincement et les gestes du bureau fonctionnent donc.
 
 Avec **souris** ou **pavé tactile** : glisser déplace le pointeur, toucher clique, maintenir puis lever fait un clic droit, maintenir puis glisser fait un glisser-déposer, deux doigts font défiler et un toucher à deux doigts ouvre le clavier.
+
+Quand le clavier à l’écran est ouvert, une barre en haut propose Esc, Tab, Ctrl, Alt, Win, les flèches et F1 à F12. Ctrl, Alt et Win restent enfoncées jusqu’à la touche suivante : Ctrl puis `c` copie.
 
 `Alt+Maj` rend le clavier et la souris à votre appareil, puis de nouveau à l’ordinateur.
 
@@ -16,9 +18,9 @@ Avec **souris** ou **pavé tactile** : glisser déplace le pointeur, toucher cli
 - Après plusieurs PIN incorrects, appuyez sur **Nouveau PIN** dans l’application hôte.
 
 ## Le tactile, la souris ou la saisie ne font rien
-- Vérifiez **Autoriser le contrôle** pour l’appareil dans l’application hôte.
+- Vérifiez **Autoriser souris et tactile** et **Autoriser la saisie** pour l’appareil dans l’application hôte.
 - La saisie exige **Chiffré** (`--encrypt`).
-- Sous Linux, il faut l’accès à `/dev/uinput`. Jusqu’au prochain redémarrage : `sudo setfacl -m u:$USER:rw /dev/uinput`. Tout programme que vous lancez peut alors simuler des saisies.
+- Sous Linux, il faut l’accès à `/dev/uinput`. Jusqu’au prochain redémarrage : `sudo setfacl -m u:$USER:rw /dev/uinput`. Tout programme que vous lancez peut alors simuler des saisies. Arrêtez ensuite le serveur et redémarrez-le.
 - Sous Wayland avec plusieurs écrans, choisissez dans les paramètres d’affichage l’écran couvert par l’écran tactile, ou prenez **souris**.
 
 ## L’image est lente ou floue
@@ -29,4 +31,4 @@ Avec **souris** ou **pavé tactile** : glisser déplace le pointeur, toucher cli
 Sous KDE, cliquez sur **Ajouter un écran virtuel** dans l’application hôte puis partagez cet écran. Ailleurs, ajoutez-en un avec le système ou un pilote d’écran virtuel.
 
 ## Où sont vos données
-L’ordinateur garde les appareils appairés et les réglages dans le dossier `.commander` de votre dossier personnel. Chaque navigateur ou application garde son propre appairage. **Réglages** permet de les exporter, importer et supprimer.
+L’ordinateur garde les appareils appairés et les réglages dans le dossier `.commander` de votre dossier personnel. Chaque navigateur ou application garde son propre appairage. **Réglages** permet de les supprimer, et d’exporter et importer les réglages. Les appairages ne sont jamais exportés.

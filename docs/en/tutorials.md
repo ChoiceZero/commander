@@ -5,10 +5,12 @@
 4. Click **Accept**. The phone shows your screen.
 
 ## Control the computer by touch
-1. Keep **Encrypted** on in the server control window, so that you can type too.
-2. Connect the phone or tablet as above.
-3. Tap and pinch on the picture. The computer reacts as to a touch screen.
-4. Open **Menu**, then **Keyboard**, and type. The text appears on the computer.
+1. Use a Windows or Linux computer: a Mac only shows its screen. On Linux, first allow `/dev/uinput` as Help describes.
+2. Keep **Encrypted** on in the server control window, so that you can type too.
+3. Connect the phone or tablet as above.
+4. In **Menu**, set **Touch** to **touchscreen**.
+5. Tap and pinch on the picture. The computer reacts as to a touch screen.
+6. Open **Menu**, then **Keyboard**, and type. The text appears on the computer.
 
 ## Get a real extra monitor on KDE
 1. Install `krfb`.

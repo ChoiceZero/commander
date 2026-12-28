@@ -213,7 +213,7 @@ def _import(root, reload):
         ttk.Button(dialog, text=t(text), command=action).pack(fill="x", pady=4)
 
 
-def settings(root, parent, reload):
+def settings(root, parent, reload, before_clear=lambda: None):
     """The settings button. `reload` closes the window without saving, after its data changed."""
     chosen = prefs.read("settings")
     colours = dict(bg=CARD, fg=FG, activebackground=HIGH, activeforeground=FG, selectcolor=FG, bd=0, tearoff=0)
@@ -246,8 +246,11 @@ def settings(root, parent, reload):
 
     def clear():
         if messagebox.askyesno("Commander", t("tk.confirmClear"), default="no", parent=root):
-            prefs.clear()
-            messagebox.showinfo("Commander", t("data.cleared"), parent=root)
+            before_clear()
+            if prefs.clear():
+                messagebox.showinfo("Commander", t("data.cleared"), parent=root)
+            else:
+                messagebox.showerror("Commander", t("tk.clearFailed"), parent=root)
             reload()
 
     menu.add_separator()

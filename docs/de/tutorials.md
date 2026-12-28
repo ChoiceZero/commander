@@ -5,10 +5,12 @@
 4. **Annehmen** anklicken. Das Telefon zeigt deinen Bildschirm.
 
 ## Den Computer per Berührung steuern
-1. **Verschlüsselt** im Serverfenster eingeschaltet lassen, damit auch Tippen geht.
-2. Telefon oder Tablet wie oben verbinden.
-3. Auf dem Bild tippen und zoomen. Der Computer reagiert wie auf einen Touchscreen.
-4. **Menü**, dann **Tastatur** öffnen und schreiben. Der Text erscheint auf dem Computer.
+1. Einen Computer mit Windows oder Linux verwenden: Ein Mac zeigt nur seinen Bildschirm. Unter Linux vorher `/dev/uinput` freigeben, siehe Hilfe.
+2. **Verschlüsselt** im Serverfenster eingeschaltet lassen, damit auch Tippen geht.
+3. Telefon oder Tablet wie oben verbinden.
+4. Im **Menü** **Touch** auf **Touchscreen** stellen.
+5. Auf dem Bild tippen und zoomen. Der Computer reagiert wie auf einen Touchscreen.
+6. **Menü**, dann **Tastatur** öffnen und schreiben. Der Text erscheint auf dem Computer.
 
 ## Einen echten Zusatzmonitor unter KDE bekommen
 1. `krfb` installieren.

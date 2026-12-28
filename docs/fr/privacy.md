@@ -22,10 +22,10 @@ Elles n’ont lieu que si vous les demandez :
 
 ## Autorisations
 - **Capture d’écran** (ordinateur) : le navigateur la demande à chaque partage.
-- **Microphone** (Linux, seulement avec **Envoyer le son**) : sert à capturer ce que jouent les haut-parleurs, pas votre micro.
+- **Microphone** (Linux, seulement avec **Envoyer le son**) : sert à capturer ce que jouent les haut-parleurs, pas votre micro. Pour trouver cette source, le navigateur ouvre un instant le micro par défaut et le referme sans l’utiliser.
 - **Appareil photo** (Android) : seulement pendant le scan d’un code d’appairage.
 - **Notifications** (Android) : indiquent qu’une connexion reste ouverte en arrière-plan.
 - Android permet aussi aux applications d’utiliser le réseau, de garder le processeur éveillé et de maintenir cette connexion en arrière-plan.
 
 ## Suppression
-**Réglages**, puis **Effacer les données**, supprime ce que garde un navigateur ou une application. Supprimer le dossier `.commander` efface ce que garde l’ordinateur. **Oublier** dans l’application hôte met fin à l’appairage d’un appareil.
+**Réglages**, puis **Effacer les données**, supprime ce que garde un navigateur ou une application. Arrêtez d’abord le serveur. Supprimer le dossier `.commander` efface ce que garde l’ordinateur. **Oublier** dans l’application hôte met fin à l’appairage d’un appareil.

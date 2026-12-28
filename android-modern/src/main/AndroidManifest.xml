@@ -18,7 +18,7 @@
         android:icon="@drawable/icon"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network"
         android:theme="@style/Theme.Commander">
         <activity
             android:name=".MainActivity"

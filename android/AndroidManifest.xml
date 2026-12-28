@@ -17,7 +17,7 @@
         android:label="Commander"
         android:icon="@drawable/icon"
         android:allowBackup="false"
-        android:usesCleartextTraffic="true">
+        android:networkSecurityConfig="@xml/network">
         <activity
             android:name=".MainActivity"
             android:exported="true"
