@@ -2,7 +2,9 @@
 
 # Commander
 
-Use a phone, tablet or laptop as a second screen for your computer, over your local network. A free alternative to Spacedesk.
+Use a phone, tablet or laptop as a second screen for your computer, over your local network. A free alternative to Spacedesk. **[Website](https://choicezero.github.io/commander/)**
+
+![A shared desktop on a tablet](screenshots/guest-web-live.png)
 
 In English, Spanish, Catalan, French and German, light or dark. Help, tutorials and settings are built in: **Help and about** in the apps.
 
@@ -52,6 +54,10 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 
 ### Host app
 
+| A new device asks to pair | Two devices connected |
+|-|-|
+| <img src="screenshots/host-pairing-request.png" width="400" alt="The host app with a QR code, the PIN, and Accept, Allow once and Reject for a phone"> | <img src="screenshots/host-connected.png" width="300" alt="The host app with a preview of the shared desktop and two connected devices"> |
+
 | Control | Effect |
 |-|-|
 | Accept / Allow once / Reject | pairs a new device, lets it in until it disconnects, or refuses it. The two switches under it say what it may do, before you decide |
@@ -77,6 +83,8 @@ Each paired device also has its own **Display settings**:
 - **Highest frame rate** and **Highest quality**: the most it gets, whatever it asks for.
 - **Video wall**: the part of the picture it shows (left, top, width, height in %), which wall it belongs to, rotation by any angle, flip, brightness and contrast. **Video wall** above the list sets these for you.
 
+![Two devices side by side, each showing half of the desktop](screenshots/video-wall.png)
+
 ## Guest
 
 Pick a found host, or type the guest address shown in the host app. The first time, enter the PIN and accept the request on the host. After that the device connects without either.
@@ -88,9 +96,9 @@ Pick a found host, or type the guest address shown in the host app. The first ti
 - **iPhone and iPad:** open the address in Safari as below; **Share → Add to Home Screen** gives it an icon and full screen. There is also a native app, which you [build yourself](#build-the-iphone-app).
 - **Anything else:** open `http://<guest address>` in a browser. With `--encrypt` the browser warns about the host's own certificate; compare its fingerprint with the host app before accepting.
 
-| Pairing | Connected | Menu |
-|-|-|-|
-| ![Pairing](screenshots/guest-web-pair.png) | ![Live](screenshots/guest-web-live.png) | ![Menu](screenshots/guest-web-menu.png) |
+| Pairing, in the browser | The menu |
+|-|-|
+| <img src="screenshots/guest-web-pair.png" width="240" alt="The guest page asks for the device's name and the PIN"> | <img src="screenshots/guest-web-menu.png" width="600" alt="The open menu over the shared desktop"> |
 
 ### Background connection
 
@@ -161,7 +169,7 @@ The APK is `build/outputs/apk/release/commander-guest-m3-release.apk`. The first
 
 ### Build the iPhone app
 
-`ios/` is a small native guest for iPhone and iPad (iOS 16 or newer) with a QR scanner. **It has not been compiled or run yet:** it was written without a Mac. It needs a Mac with Xcode and Python 3.
+`ios/` is a small native guest for iPhone and iPad (iOS 16 or newer) with a QR scanner. **No real iPhone has run it yet:** GitHub compiles it for every change and starts it in the iPhone simulator, no more. Each [CI run](https://github.com/ChoiceZero/commander/actions/workflows/ci.yml) keeps the unsigned `.ipa` under **Artifacts**. To build it yourself you need a Mac with Xcode, and Python 3.
 
 ```sh
 ./ios/build.sh             # Commander.ipa, unsigned
@@ -197,7 +205,7 @@ Not matched:
 | its own display driver on Windows and macOS | virtual monitors come from the Linux desktop, or on Windows from a separate driver that the host app fetches; none on macOS |
 | a new display appears by itself at the viewer's size and orientation | you add the monitor and pick it in the share dialog |
 | macOS host | view only, untested |
-| native iOS app | browser, or an app you build and sign yourself, not yet tried |
+| native iOS app | browser, or an app you sign yourself, not yet tried on a real iPhone |
 | touch lands on the right monitor by itself | with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
 | chooses hardware or software encoding | the browser decides; you choose the format |
 | direct USB cable connection, which starts by itself | the same on Android with USB debugging and `adb`; USB tethering on iPhone |

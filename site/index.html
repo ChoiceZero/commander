@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commander: use a phone or tablet as a second screen</title>
+<meta name="description" content="Commander shows your computer's screen on a phone, tablet or another computer, over your own network. Free and open source, no account.">
+<link rel="canonical" href="https://choicezero.github.io/commander/">
+<meta property="og:title" content="Commander: use a phone or tablet as a second screen">
+<meta property="og:description" content="Shows your computer's screen on a phone, tablet or another computer, over your own network. Free and open source.">
+<meta property="og:url" content="https://choicezero.github.io/commander/">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://choicezero.github.io/commander/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1b4ed8">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="roboto-flex.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <nav class="wrap">
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="36" height="36">Commander</a>
+    <a href="https://github.com/ChoiceZero/commander">Source on GitHub</a>
+  </nav>
+  <div class="wrap">
+    <h1>Your computer has more screens than you think</h1>
+    <div class="intro">
+      <p>Commander puts your computer's screen on a phone, a tablet or another computer, over your own network. Touch it, type on it, draw on it.</p>
+      <p><a class="button" href="https://github.com/ChoiceZero/commander#download">Get Commander</a> <span>Free and open source</span></p>
+    </div>
+  </div>
+  <!-- One window, drawn once on each screen, so it can lie across both. -->
+  <div class="stage" id="stage">
+    <div class="laptop"><div class="screen"><div class="window" id="window" role="slider" tabindex="0" aria-label="Garden plan window. Move it between the two screens" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b>Garden plan</b><img src="plan.svg" alt="" draggable="false"></div></div></div>
+    <div class="tablet"><div class="screen"><div class="window" aria-hidden="true"><b>Garden plan</b><img src="plan.svg" alt="" draggable="false"></div></div></div>
+  </div>
+  <p class="hint" id="hint">Drag the window onto the tablet</p>
+</header>
+
+<main>
+  <section class="wrap">
+    <h2>Connect a device in three steps</h2>
+    <ol class="steps">
+      <li><img src="host.webp" width="408" height="460" loading="lazy" alt="The QR code in the host app">
+        <h3>Share a screen</h3><p>Start Commander on the computer and pick the screen to show. It gives you a code to scan.</p></li>
+      <li><img src="pair.webp" width="800" height="1600" loading="lazy" alt="The guest page on a phone, asking for the PIN">
+        <h3>Scan it, or type the PIN</h3><p>Use the Android app, or just the browser. An iPhone or an old laptop will do.</p></li>
+      <li><img src="request.webp" width="744" height="286" loading="lazy" alt="A phone asks to pair. Buttons: Accept, Allow once, Reject">
+        <h3>Accept it on the computer</h3><p>Nobody gets in without you. Decide for each device whether it may touch and type.</p></li>
+    </ol>
+  </section>
+
+  <section class="wall">
+    <div class="wrap">
+      <h2>Two tablets make one big screen</h2>
+      <p>Lay devices side by side and Commander gives each its part of the picture. Up to four walls at once, and a device may even hang at an angle.</p>
+    </div>
+    <div class="pair">
+      <img src="wall-left.webp" width="960" height="1200" loading="lazy" alt="Left tablet with the left half of the desktop">
+      <img src="wall-right.webp" width="960" height="1200" loading="lazy" alt="Right tablet with the right half of the desktop">
+    </div>
+  </section>
+
+  <section class="wrap split">
+    <div>
+      <h2>More than a picture</h2>
+      <dl>
+        <dt>Touch with ten fingers</dt><dd>Pinch and rotate as on a touch screen, or use the glass as a mouse or trackpad.</dd>
+        <dt>Draw with a pen</dt><dd>Pressure and tilt reach your drawing program.</dd>
+        <dt>Type</dt><dd>With Esc, Ctrl, Alt, the arrows and F1 to F12 above the phone's own keyboard.</dd>
+        <dt>Extend the desktop</dt><dd>Add a monitor that exists only on the tablet and drag windows onto it. On Linux with KDE, GNOME, Sway or Hyprland, and on Windows with a separate driver.</dd>
+        <dt>Plug in a cable</dt><dd>An Android phone with USB debugging connects through USB, for when the Wi-Fi is crowded.</dd>
+      </dl>
+    </div>
+    <img src="menu.webp" width="1600" height="1000" loading="lazy" alt="A shared desktop on a tablet with Commander's menu open: touch, frame rate, quality, resolution and pen">
+  </section>
+
+  <section class="wrap">
+    <h2>What runs where</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Device</th><th scope="col">Shares its screen</th><th scope="col">Shows another screen</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Windows</th><td>Yes, with touch and typing</td><td>App or browser</td></tr>
+        <tr><th scope="row">Linux</th><td>Yes, with touch and typing</td><td>App or browser</td></tr>
+        <tr><th scope="row">macOS</th><td>Picture only</td><td>App or browser</td></tr>
+        <tr><th scope="row">Android</th><td>No</td><td>App or browser</td></tr>
+        <tr><th scope="row">iPhone and iPad</th><td>No</td><td>Browser</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">The computer needs Chrome, Chromium or Edge. Commander is young: Linux is tested the most, Windows and macOS the least. The <a href="https://github.com/ChoiceZero/commander#compared-with-spacedesk">list of what Spacedesk still does better</a> is in the readme.</p>
+  </section>
+
+  <section class="private">
+    <div class="wrap">
+      <h2>The picture stays in the house</h2>
+      <p>It goes straight from your computer to your device. There is no account, no advertising, no tracking and no server of ours in between. This page loads nothing from other sites either.</p>
+      <p><a class="button light" href="https://github.com/ChoiceZero/commander#download">Get Commander</a> <a href="https://github.com/ChoiceZero/commander/blob/main/PRIVACY.md">Read the privacy page</a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Made by <a href="https://github.com/ChoiceZero">Unax Martinez Llorente and ChoiceZero</a>. Free software under the <a href="https://github.com/ChoiceZero/commander/blob/main/LICENSE">GNU General Public License, version 3</a>.</p>
+  <p><a href="https://github.com/ChoiceZero/commander/issues">Report a bug</a> <a href="https://github.com/sponsors/ChoiceZero">GitHub Sponsors</a> <a href="https://buymeacoffee.com/ChoiceZero">Buy Me a Coffee</a> <a href="OFL.txt">Font license</a></p>
+</footer>
+<script src="drag.js"></script>
+</body>
+</html>

@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
     private static final int DISCOVERY_PORT = 47811;
     // The colours of the Material 3 Expressive app (android-modern), dark or light
     private int bg, low, high, highest, fg, muted, outline, primary, tonal, onTonal, found, error;
+    private String unstarted;  // the host whose background service still has to start
     private WebView web;
     private WifiManager.WifiLock wifi;
     private Map<String, ?> shown;  // the preferences the address screen was built from
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (unstarted != null) stayConnected(unstarted);
         // The settings pages may have changed the language, the theme or what this screen shows.
         if (web == null && shown != null && !shown.equals(preferences().getAll())) recreate();
     }
@@ -170,7 +172,12 @@ public class MainActivity extends Activity {
             sheet(null, getString(R.string.notify_why), null, getString(R.string.ok), getString(R.string.not_now),
                     () -> requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1), null, false);
         }
-        startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
+        try {
+            startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
+            unstarted = null;
+        } catch (IllegalStateException asleep) {
+            unstarted = host;  // Android 12+ refuses while the screen is off, as when a cable opened the app: onResume retries
+        }
     }
 
     private SharedPreferences preferences() {
@@ -180,6 +187,7 @@ public class MainActivity extends Activity {
     private void showAddress(String message) {
         if (wifi != null && wifi.isHeld()) wifi.release();
         stopService(new Intent(this, ConnectionService.class));
+        unstarted = null;
         if (web != null) {
             ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();

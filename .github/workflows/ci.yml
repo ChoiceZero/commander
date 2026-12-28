@@ -73,11 +73,9 @@ jobs:
         working-directory: android-modern
         run: ./gradlew --no-daemon lintRelease testDebugUnitTest assembleRelease
 
-  # shortcut: may fail without stopping a release, because this app was written without a Mac.
-  # Once it has passed and run on a real iPhone, remove continue-on-error and add it to build-release.yml.
+  # shortcut: only the simulator has run this app. Once a real iPhone has, add it to build-release.yml.
   ios:
     runs-on: macos-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Build for iPhone

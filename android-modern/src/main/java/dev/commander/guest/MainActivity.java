@@ -77,6 +77,7 @@ public class MainActivity extends AppCompatActivity {
     static final Pattern CODE = Pattern.compile(
             "(https?://[A-Za-z0-9][A-Za-z0-9.-]*:\\d{1,5})/#pin=(\\d{6})(?:&fp=([0-9A-F]{64}))?");
     private static final int DISCOVERY_PORT = 47811;
+    private String unstarted;  // the host whose background service still has to start
     private WebView web;
     private WifiManager.WifiLock wifi;
     private Map<String, ?> shown;  // the preferences the address screen was built from
@@ -113,6 +114,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (unstarted != null) stayConnected(unstarted);
         // The settings pages may have changed the language, the theme or what this screen shows.
         if (web == null && shown != null && !shown.equals(preferences().getAll())) recreate();
     }
@@ -197,7 +199,12 @@ public class MainActivity extends AppCompatActivity {
                     .setNegativeButton(R.string.not_now, null)
                     .show();
         }
-        startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
+        try {
+            startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
+            unstarted = null;
+        } catch (IllegalStateException asleep) {
+            unstarted = host;  // Android 12+ refuses while the screen is off, as when a cable opened the app: onResume retries
+        }
     }
 
     private SharedPreferences preferences() {
@@ -207,6 +214,7 @@ public class MainActivity extends AppCompatActivity {
     private void showAddress(String error) {
         if (wifi != null && wifi.isHeld()) wifi.release();
         stopService(new Intent(this, ConnectionService.class));
+        unstarted = null;
         if (trust != null) trust.dismiss();
         if (web != null) {
             ((ViewGroup) web.getParent()).removeView(web);
