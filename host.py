@@ -12,7 +12,7 @@ from tkinter import ttk
 import ui
 from prefs import t
 
-from server import DATA, command, open_app, private_write
+from server import DATA, autostart, command, open_app, private_write
 
 SAVED = DATA / "host.json"
 
@@ -29,8 +29,17 @@ def main():
     status = ttk.Label(window, text=t("tk.stopped"), compound="left", style="Muted.TLabel")
     status.pack(anchor="w", pady=(0, 8))
     encrypt = tkinter.BooleanVar(value=saved.get("encrypt", True))
-    ui.switches(window, [(t("tk.encrypted"), encrypt,
-                          lambda: private_write(SAVED, json.dumps({"encrypt": encrypt.get()})))])
+    boot = tkinter.BooleanVar(value=saved.get("boot", False))
+
+    def remember():
+        private_write(SAVED, json.dumps({"encrypt": encrypt.get(), "boot": boot.get()}))
+
+    def at_login():
+        remember()
+        # The name `server.py --autostart` uses too, so only one server ever starts at login.
+        autostart("commander-host", [*command("host")[1:], *sys.argv[1:]], boot.get())
+
+    ui.switches(window, [(t("tk.encrypted"), encrypt, remember), (t("tk.boot"), boot, at_login)])
     buttons = ttk.Frame(window)
     buttons.pack(fill="x", pady=(12, 0))
     ttk.Label(window, text=t("tk.output"), style="Section.TLabel").pack(anchor="w", padx=4, pady=(20, 8))

@@ -16,7 +16,7 @@ from server import DATA, autostart, command, private_write
 STRINGS = bundle.strings()
 # name -> (file, {key: type}): the only things exported, imported or cleared. Never pins or PINs.
 FILES = {"settings": ("settings.json", {"lang": str, "theme": str}),
-         "host": ("host.json", {"encrypt": bool}),
+         "host": ("host.json", {"encrypt": bool, "boot": bool}),
          "guest": ("guest.json", {"address": str, "auto": bool, "full": bool, "boot": bool, "background": bool})}
 
 
@@ -124,15 +124,21 @@ def parse_import(text):
 
 
 def apply_import(desktop, replace):
+    booted = read("host").get("boot")
     for name, (file, keys) in FILES.items():
         # Replacing drops the settings, not what is never exported (the trusted certificates).
         kept = {key: value for key, value in read(name).items() if not (replace and key in keys)}
         private_write(DATA / file, json.dumps({**kept, **desktop.get(name, {})}))
     autostart("commander-guest", command("guest")[1:], bool(read("guest").get("boot")))
+    boots = bool(read("host").get("boot"))
+    if booted or boots:  # otherwise leave what `server.py --autostart` set up
+        autostart("commander-host", command("host")[1:], boots)
 
 
 def clear():
     autostart("commander-guest", command("guest")[1:], False)
+    if read("host").get("boot"):
+        autostart("commander-host", command("host")[1:], False)
     for file, _ in FILES.values():
         (DATA / file).unlink(missing_ok=True)
     shutil.rmtree(DATA / "guest-profile", ignore_errors=True)  # the guest window's pairing

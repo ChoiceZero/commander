@@ -45,7 +45,7 @@ The host app opens in its own window. Click **Share a screen** and pick a screen
 | `--extend 1920x1080` | adds a virtual monitor (KDE only), repeat for more |
 | `--port 8080` | guest port |
 | `--close-delay 35` | seconds a guest that stopped responding is kept |
-| `--autostart on` / `off` | start at login with the other options given. Sharing a screen still needs a click. |
+| `--autostart on` / `off` | start at login with the other options given. Sharing a screen still needs a click. The server window has the same as a switch, **Start with this computer**. |
 | `--no-app` | print a link instead of opening the window |
 
 If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) through the firewall.

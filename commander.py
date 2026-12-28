@@ -24,9 +24,8 @@ def prepare():
 
 def main():
     prepare()
-    role = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("server", "guest") else "host"
-    if role != "host":
-        del sys.argv[1]
+    # The role goes: host.py hands what is left to the server.
+    role = sys.argv.pop(1) if sys.argv[1:] and sys.argv[1] in ("host", "server", "guest") else "host"
     if role == "server":
         sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
         import server

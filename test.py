@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 import xml.dom.minidom
@@ -279,6 +280,16 @@ else:
     assert len(list(inputs.keystrokes(spanish, "á"))) == 2  # dead key, then a
     assert list(inputs.keystrokes(spanish, "\U0001F600")) == []
 
+# the built app: its role is not passed on to the server, which would refuse it
+import commander as built  # noqa: E402
+seen, arguments = [], sys.argv
+for sys.argv in (["commander", "host", "--port", "9000"], ["commander", "--port", "9000"]):
+    sys.modules["host"] = types.SimpleNamespace(main=lambda: seen.append(sys.argv[1:]))
+    built.main()
+sys.argv = arguments
+del sys.modules["host"]
+assert seen == [["--port", "9000"]] * 2
+
 # autostart entries
 if sys.platform == "linux":
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
@@ -372,6 +383,14 @@ for bad in ("", "[]", "{}", '{"app":"commander","formatVersion":1}',
 assert prefs.parse_import('{"app":"commander","formatVersion":2}') == "data.newer"
 prefs.apply_import({"guest": {"auto": True}}, replace=True)
 assert prefs.read("guest") == {"pins": {"pc.local:8080": "AA"}, "auto": True} and prefs.read("settings") == {}
+entries = {}
+prefs.autostart = lambda name, arguments, on: entries.__setitem__(name, on)
+prefs.apply_import({"host": {"boot": True}}, replace=False)
+assert entries["commander-host"] is True
+prefs.apply_import({}, replace=True)
+assert entries.pop("commander-host") is False
+prefs.apply_import({}, replace=False)
+assert "commander-host" not in entries  # never ticked here: the command line's entry stays
 prefs.clear()
 assert not any(prefs.DATA.iterdir())
 
