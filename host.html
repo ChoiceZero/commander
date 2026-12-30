@@ -545,7 +545,7 @@ async function offer({ id, epoch }) {
 const mine = new Map();  // device id -> its monitor. Its picture is in `own`, once somebody films it.
 const making = new Set();  // devices whose monitor is on its way
 let stops = 0;  // how often sharing was stopped, which counts for those too
-let present = new Set();  // devices that were connected when we last looked
+let present = null;  // devices that were connected when we last looked
 // The guest tells what its screen is like when it joins, and later when that changes.
 function measured(id, { width, height, fps, zoom }) {
   const before = settings(id), between = (low, value, high) => Math.min(high, Math.max(low, value || 0));
@@ -660,9 +660,11 @@ function retract(id) {
 }
 
 function follow() {
-  const before = present;
+  const before = present || new Set();
+  // At first any of them may have left while this page was loaded again.
+  const gone = present || devices.map(d => d.id);
   present = new Set(devices.filter(d => d.state === 'connected').map(d => d.id));
-  for (const id of new Set([...before, ...mine.keys()])) if (!present.has(id)) retract(id);
+  for (const id of new Set([...gone, ...mine.keys()])) if (!present.has(id)) retract(id);
   for (const { id, screen } of devices) {
     if (!present.has(id) || before.has(id)) continue;
     if (screen) joined(id, screen);  // it may have another one than the last time
