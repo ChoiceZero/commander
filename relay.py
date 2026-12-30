@@ -89,8 +89,8 @@ def serve(connection, passes, address):
                     reply(struct.pack("!HH", numbers[peer], len(data)) + data + bytes(-len(data) % 4))
                 else:
                     reply(message(DATA, secrets.token_bytes(12), attribute(0x12, packed(peer)), attribute(0x13, data)))
-        except OSError:
-            pass  # either side closed
+        except (OSError, TypeError):
+            pass  # either side closed, which can also read as a packet from nowhere
 
     try:
         while len(head := stream.read(4)) == 4:

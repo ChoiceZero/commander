@@ -1,12 +1,12 @@
 ## Das Telefon als zweiten Bildschirm nutzen
 1. Commander auf dem Computer starten. Das Serverfenster zeigt **Läuft**.
-2. **Host-App öffnen**, dann **Bildschirm freigeben** anklicken und einen Bildschirm wählen. Der Status zeigt die aktive Freigabe.
-3. Den Code mit dem Telefon scannen. Die Host-App zeigt das Telefon mit **möchte koppeln**.
+2. **Host-App öffnen** anklicken, in der Seitenleiste **Bildschirm** öffnen, **Bildschirm freigeben** anklicken und einen Bildschirm wählen. Der Status zeigt die aktive Freigabe.
+3. Den Code unter **Gerät verbinden** mit dem Telefon scannen. Die Host-App zeigt das Telefon mit **möchte koppeln**.
 4. **Annehmen** anklicken. Das Telefon zeigt deinen Bildschirm.
 
 ## Den Computer per Berührung steuern
 1. Einen Computer mit Windows oder Linux verwenden: Ein Mac zeigt nur seinen Bildschirm. Unter Linux vorher in der Host-App **Fernsteuerung erlauben** anklicken. Die Hilfe erklärt, was das erlaubt.
-2. **Verschlüsselt** im Serverfenster eingeschaltet lassen, damit auch Tippen geht.
+2. **Verschlüsselt** im Serverfenster oder auf der Seite **Server** der Host-App eingeschaltet lassen, damit auch Tippen geht.
 3. Telefon oder Tablet wie oben verbinden.
 4. Im **Menü** **Touch** auf **Touchscreen** stellen.
 5. Auf dem Bild tippen und zoomen. Der Computer reagiert wie auf einen Touchscreen.
@@ -14,7 +14,7 @@
 
 ## Einen echten Zusatzmonitor bekommen
 1. Unter KDE `krfb` installieren. Unter Windows in der Host-App **Virtuelle Monitore einrichten** anklicken und den Treiber installieren.
-2. In der Host-App **Virtuellen Monitor hinzufügen** anklicken. Das System erhält eine neue Anzeige.
+2. In der Host-App unter **Bildschirm** **Virtuellen Monitor hinzufügen** anklicken. Das System erhält eine neue Anzeige.
 3. Sie unter **Anzeigeeinstellungen** anordnen.
 4. **Bildschirm freigeben** anklicken und den neuen Monitor wählen. Ein dorthin gezogenes Fenster erscheint auf dem Gerät.
 

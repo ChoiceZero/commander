@@ -1,7 +1,7 @@
 ## Connect a device
 1. On the computer, start Commander and click **Share a screen**.
 2. On the other device, scan the code in the host app, or open the guest address it shows and type the PIN.
-3. Click **Accept** in the host app. A paired device connects without asking next time. **Allow once** lets it in until it disconnects.
+3. Click **Accept** in the window that appears on the computer, or in the host app. A paired device connects without asking next time. **Allow once**, in the host app, lets it in until it disconnects.
 
 ## Control by touch
 With **Touch** set to **touchscreen** (in **Menu**), your fingers act as a touch screen on the computer: up to ten, so pinch and the desktop's own gestures work.
@@ -38,8 +38,42 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 ## Picture is slow or blurry
 - Use a USB cable or 5 GHz Wi-Fi close to the router.
 - Lower **Resolution** or **Frame rate** in **Menu**, or raise **Quality** if the network allows.
-- **as this screen** under **Resolution** sends no more pixels than the device can show.
-- **Frame rate** goes up to 120, as far as the browser and both screens manage it. The host app can set a highest frame rate and quality for each device.
+- **Resolution** is normally **as this screen**: it sends no more pixels than the device can show.
+- **Frame rate** goes from 5 to 240. **As this screen** follows the device. In the host app, **Frame rate** under **Screen** sets the most for all devices, and each device has a highest frame rate and quality of its own. If the picture stutters, choose 60 or less.
+
+## Compress on the graphics chip
+On Linux with KDE, GNOME or another Wayland desktop, an Intel chip can compress the picture. The processor then has far less to do, and the picture is sharper. The delay stays about the same.
+
+It needs a chip that can encode VP8: Intel processors of about the 6th to the 10th generation. On Ubuntu 26.04, install:
+`sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
+
+Start Commander again. If it works, **Encoder** under **Screen** says **Automatic**, and the chip is in use from the next time you share. There is no preview then. Commander’s own encoders only make VP8, which is free of royalties. The Intel driver costs nothing, but parts of it are not open source. If anything is missing, the browser compresses as before.
+
+## Use your own encoder
+On the same Linux desktops, you can choose what compresses the picture under **Screen**, **Encoder**, and add encoders of your own. **Add your own…** opens the folder `~/.commander/encoders`. Each file there that ends in `.json` describes one encoder from GStreamer:
+```
+{
+ "name": "VP9 (libvpx)",
+ "codec": "VP9",
+ "encoder": "vp9enc name=encoder deadline=1 cpu-used=9 row-mt=true lag-in-frames=0 end-usage=cbr keyframe-max-dist=1024",
+ "format": "I420",
+ "bitrate": "target-bitrate",
+ "unit": 1
+}
+```
+
+- `codec`: `VP8`, `VP9`, `AV1` or `H264`. AV1 also needs GStreamer’s `rtpav1pay`.
+- `encoder`: the GStreamer elements, as `gst-launch-1.0` takes them. The one that compresses needs `name=encoder`. Set it to a constant bitrate and no delay, with as few whole pictures as possible.
+- `format`: the kind of picture it takes. Without it, `NV12`.
+- `bitrate`: the setting that Commander changes to suit the network. Without it, `bitrate`. `unit` is how many bits per second it counts in. Without it, 1000.
+- `max_mbps`: never ask it for more than this. `buffer`: a setting that should hold an eighth of a second of the bitrate.
+- `graphics_memory`: `true` if it takes pictures in VA-API graphics memory. `plain_format`: what to use instead of `format` for pictures that are not in graphics memory.
+
+Come back to the host app: it tries new files at once, and says what is wrong if one does not work. You can swap encoders while sharing. A device that cannot show the format gets VP8 instead. A file with the same name as one of Commander’s own, such as `intel-vp8.json`, replaces it.
+
+**VP8 (Commander, experimental)** in the same list is an encoder written for Commander, for desktops: what stands still costs next to nothing, and what scrolls or is dragged stays sharp at a low bitrate. It works on the processor, so it needs no special chip, but it uses more of the processor than an Intel chip does. For film and games, the chip is the better choice. Automatic never picks it.
+
+An encoder file can do anything that GStreamer can, including reading and writing your files, so only use files that you trust. H.264 can cost license fees. Commander brings no encoder for it: whether you may use yours is up to you to check.
 
 ## Extend instead of mirror
 Click **Add virtual monitor** in the host app, then share that monitor.

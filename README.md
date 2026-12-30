@@ -35,11 +35,11 @@ From source. Needs Python 3 and Chrome, Chromium or Edge.
 python3 host.py                  # Windows: python host.py
 ```
 
-This opens the server control window: **Start**, **Stop**, **Open host app** and the server's output. Closing it stops the server. It needs Tk (Debian/Ubuntu: `python3-tk`). Without a window, run `python3 server.py --encrypt` instead. The options below work with both, for example `python3 host.py --extend 1920x1080`.
+This opens the server control window: **Start**, **Stop**, **Open host app** and the server's output. Closing it stops the server. The host app has the same controls on its **Server** page, so either one is enough. It needs Tk (Debian/Ubuntu: `python3-tk`). Without a window, run `python3 server.py --encrypt` instead. The options below work with both, for example `python3 host.py --extend 1920x1080`.
 
 ![Server control window](screenshots/server-control.png)
 
-The host app opens in its own window. Click **Share a screen** and pick a screen.
+The host app opens in its own window, with four pages in a sidebar: **Server**, **Connect a device**, **Screen** and **Devices**. On **Screen**, click **Share a screen** and pick a screen.
 
 | Option | Effect |
 |-|-|
@@ -54,17 +54,18 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 
 ### Host app
 
-| A new device asks to pair | Two devices connected |
+| Server | A new device asks to pair |
 |-|-|
-| <img src="screenshots/host-pairing-request.png" width="400" alt="The host app with a QR code, the PIN, and Accept, Allow once and Reject for a phone"> | <img src="screenshots/host-connected.png" width="300" alt="The host app with a preview of the shared desktop and two connected devices"> |
+| <img src="screenshots/host-server.png" width="430" alt="The host app's Server page: running, two switches, Start, Stop, Open server app and the server's output"> | <img src="screenshots/host-pairing-request.png" width="430" alt="The host app's Devices page, with Accept, Allow once and Reject for a phone and a connected tablet"> |
 
 | Control | Effect |
 |-|-|
-| Accept / Allow once / Reject | pairs a new device, lets it in until it disconnects, or refuses it. The two switches under it say what it may do, before you decide |
+| Accept / Allow once / Reject | pairs a new device, lets it in until it disconnects, or refuses it. The two switches under it say what it may do, before you decide. With the server control window open, a small window also asks **Accept** or **Reject** as soon as a device tries to pair; closing it rejects |
 | Disconnect / Connect | stops or resumes streaming; the device stays paired |
 | Forget | unpairs; the device needs the PIN and Accept again |
 | New PIN | replaces the PIN and lifts wrong-PIN lockouts |
 | Send sound | also sends what the computer plays (set before sharing) |
+| Frame rate | the most any device gets, up to 240. **As this screen** follows the computer's screen. Choose a number if the shared screen is faster than the one with the host app, or a low one to save power |
 | Touch lands on | the monitor you shared; click **List screens** first |
 | Display settings | your system's dialog for extend, duplicate, arrangement and primary display |
 | Extend / Duplicate | switches between the two, like Win+P (Windows only) |
@@ -74,7 +75,9 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 | Let devices connect | off: nobody new gets in, not even paired devices; those already connected stay. On again when the server restarts |
 | Wi-Fi hotspot | your system's dialog, for when there is no shared network |
 | Video wall | splits the picture over the connected devices, in columns × rows. Up to four walls, each with its own devices and, if you like, its own screen |
-| Stop server | stops the server and closes this window; guests reconnect when it starts again |
+| Stop / Start | **Stop** disconnects every device, removes virtual monitors and answers nobody until **Start**. The host app stays open; guests reconnect by themselves. Starting makes a new PIN and applies **Encrypted** |
+| Open server app | brings the server control window to the front. **Stop** there ends the server completely and closes the host app |
+| Quit | only without the control window: ends the server and closes the host app |
 
 Each paired device also has its own **Display settings**:
 
@@ -131,13 +134,15 @@ With **Touch** set to **mouse** or **trackpad** in the menu, fingers drive the p
 | pen | a pen with pressure and tilt, or a mouse |
 | Alt+Shift, or the keys you choose | stop or resume control |
 
-**Menu** (top right) has sound, full screen, disconnect, touchscreen, mouse or trackpad touch, frame rate (up to 120, as far as the browser and both screens manage it), quality, resolution (also **as this screen**, which sends no more pixels than the device can show), encoding (H.264, H.265, VP8, VP9, AV1, as far as both sides support them), what the mouse and pen act as, the keys that stop control, turning the picture to fill an upright phone, keeping the screen on, and switches for touch and mouse, and keyboard.
+**Menu** (top right) has sound, full screen, disconnect, touchscreen, mouse or trackpad touch, frame rate (5 to 240, normally **as this screen**: what the device's own screen shows), quality, resolution (normally **as this screen** too, which sends no more pixels than the device can show), encoding (H.264, H.265, VP8, VP9, AV1, as far as both sides support them), what the mouse and pen act as, the keys that stop control, turning the picture to fill an upright phone, keeping the screen on, and switches for touch and mouse, and keyboard.
 
 ### Lowest latency
 
 - Connect by USB cable, or 5 GHz Wi-Fi close to the router.
 - Run the host with `--encrypt`: browsers only deliver input immediately over HTTPS, otherwise once per screen refresh.
 - The Android app keeps the Wi-Fi radio out of power saving while connected (Android 10+).
+- Let Commander open the host app itself. It starts a browser window of its own that tells guests to show each picture at once, which saves about 10 ms; your usual browser does not.
+- More than 60 frames a second needs a faster screen on both sides and a fast processor: the computer has to compress every picture. If the picture stutters, choose 60 or a lower **Resolution**.
 - On slow devices lower **Resolution**, keep **Encoding** automatic.
 
 ### USB cable
@@ -181,6 +186,40 @@ The APK is `build/outputs/apk/release/commander-guest-m3-release.apk`. The first
 ```
 
 Apple only installs signed apps: sign the `.ipa` with your own Apple ID. A free one works for seven days at a time.
+
+## Compress on the graphics chip (Linux)
+
+By default Chrome compresses the picture on the processor. On a Wayland desktop with an Intel chip that encodes VP8 (about 6th to 10th generation), `sender.py` does it with GStreamer on the chip instead. In a test at 1080p and 60 fps this took about a sixth of the processor time and gave a sharper picture, at about the same delay. On Ubuntu 26.04:
+
+```
+sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free
+```
+
+Without these packages, or with **Encoder** set to **Browser**, Chrome does it as before. The Intel driver is free of charge, but parts of it are not open source.
+
+### Encoders
+
+Each file in [`encoders/`](encoders) describes one encoder, and `sender.py` knows nothing else about them. The host app lists them under **Screen**, **Encoder**, and can swap them while sharing. Your own go in `~/.commander/encoders`, where a file with the same name replaces one of these. The [help page](docs/en/help.md#use-your-own-encoder) explains the format.
+
+**VP8 (Commander, experimental)** is an encoder of our own, in [`rust/src/vp8`](rust/src/vp8), written from [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386) without other packages. It is also on its own at [commander-vp8](https://github.com/ChoiceZero/commander-vp8); a change to one has to go to the other too. Every VP8 decoder shows what it makes. It is made for desktops and works on the processor:
+
+- What did not change costs next to nothing.
+- What scrolled or was dragged is found by how it looks, not by trying out distances.
+- A sudden change goes out coarse at once and gets sharp with the next pictures.
+
+Measured at 1080p with a limit of 20 Mbit/s, on a processor with 6 cores (time for one picture, processor time for one picture, sharpness as PSNR of the brightness):
+
+| | This one | libvpx, as set in `processor-vp8.json` |
+|---|---|---|
+| Scrolling | 5.8 ms, 11 ms, 47.4 dB | 8.4 ms, 19 ms, 25.5 dB |
+| Dragging a window | 5.8 ms, 12 ms, 35.0 dB | 9.1 ms, 22 ms, 29.5 dB |
+| Typing | 1.7 ms, 4 ms, 48.4 dB | 6.7 ms, 16 ms, 46.8 dB |
+| Switching windows | 3.5 ms, 8 ms, 42.1 dB | 6.4 ms, 17 ms, 46.4 dB |
+| Film | 8.9 ms, 22 ms, 36.7 dB | 9.7 ms, 22 ms, 37.8 dB |
+
+It predicts only from the last picture and moves by whole pixels, so film takes more bits than it should. Automatic never picks it. `sender.py` loads it from `rust/target/release`, so build it first with `cargo build --release` in `rust/`.
+
+The encoders that come with Commander only make VP8, which is free of royalties. Please do not send one for H.264 or H.265: distributing those can cost license fees. People may bring their own H.264 encoder, and then it is up to them whether they may use it.
 
 ## Extend instead of mirror
 
@@ -256,9 +295,26 @@ In a public repository each file also gets a build attestation: `gh attestation 
 
 [GitHub Sponsors](https://github.com/sponsors/ChoiceZero) · [Buy Me a Coffee](https://buymeacoffee.com/ChoiceZero) · [Report a bug](https://github.com/ChoiceZero/commander/issues/new?labels=bug)
 
+## The server
+
+There are two, and they do the same. `rust/` is the one that normally runs: it takes about 4 MB of memory in place of 32 and answers faster. `server.py` is the fallback for a computer where the other cannot run. The apps on the releases page carry both.
+
+`server.py` starts either way and hands over to the one in Rust if that is there and works. From source, build it first with [Rust](https://rustup.rs) 1.88 or newer and a C compiler:
+
+```sh
+cd rust && cargo build --release
+```
+
+- Without that, or after a change in `rust/src` that is not built yet, the Python server runs.
+- If the Rust server breaks off while the server window is open, the window starts the Python one.
+- `--python` picks the Python server, for example `python3 host.py --python`.
+
+Both use the same port, settings, certificate and paired devices. Change one, and change the other too: `test.py` checks them against each other.
+
 ## Test
 
 ```sh
+(cd rust && cargo test && cargo build --release)   # without it, only the Python server is tested
 python3 test.py
 ```
 

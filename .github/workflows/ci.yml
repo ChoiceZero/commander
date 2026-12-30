@@ -21,6 +21,8 @@ jobs:
       fail-fast: false # show every platform's result
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      RUST: 1 # both servers are tested, not only the Python one
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -28,7 +30,14 @@ jobs:
           python-version: "3.14"
       - name: Install Tk and rpmbuild
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm
+        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm ffmpeg
+      - name: Lint, test and build the server
+        working-directory: rust
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+        shell: bash
       - name: Test
         run: python test.py
       - name: Build the standalone apps and start them

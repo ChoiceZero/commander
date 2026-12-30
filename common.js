@@ -22,6 +22,16 @@ function applyTheme() {
 }
 applyTheme();
 
+// How many pictures a second this screen shows. Measured, because browsers do not say. While the page is hidden, it waits.
+function screenRate(tell, last = 0, gaps = []) {
+  requestAnimationFrame(now => {
+    if (last) gaps.push(now - last);
+    if (gaps.length < 60) return screenRate(tell, now, gaps);
+    // The middle one: a few hiccups while the page loads do not count. Under 60 it is a phone saving power, not its screen.
+    tell(Math.min(240, Math.max(60, Math.round(1000 / gaps.sort((a, b) => a - b)[30]))));
+  });
+}
+
 function translate(scope = document) {
   for (const e of scope.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
   for (const name of ['placeholder', 'aria-label', 'alt'])
@@ -97,3 +107,15 @@ function crashed(error) {
 }
 addEventListener('error', event => event.error && crashed(event.error));
 addEventListener('unhandledrejection', event => crashed(event.reason));
+
+// This device's addresses on the local network come all at once. Browsers then look for others for 100 ms more, in vain.
+const gathered = pc => new Promise(done => {
+  let quiet;
+  if (pc.iceGatheringState === 'complete') return done();
+  pc.onicecandidate = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(done, 30);
+  };
+  pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && done();
+  setTimeout(done, 2000);
+});

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build the standalone desktop app for the system this runs on, into dist/. Needs PyInstaller.
+"""Build the standalone desktop app for the system this runs on, into dist/. Needs PyInstaller, and Rust for the server.
+Without Rust the app still works, with the server that is written in Python.
 
   python3 .github/scripts/package.py          (a release sets VERSION, which goes into app.json)
 """
@@ -19,8 +20,10 @@ from installers import IDENTIFIER
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD, DIST = ROOT / "build", ROOT / "dist"
-DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "gnome_monitor.py", "app.json", "LICENSE", "PRIVACY.md",
-        "THIRD_PARTY.txt", "assets", "i18n", "docs"]
+SERVER = ROOT / "rust" / "target" / "release" / ("commander-server.exe" if sys.platform == "win32" else "commander-server")
+ENCODER = SERVER.with_name("libcommander_vp8.so")  # for sender.py, so only for Linux
+DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "gnome_monitor.py", "sender.py", "app.json", "LICENSE", "PRIVACY.md",
+        "THIRD_PARTY.txt", "assets", "encoders", "i18n", "docs"]
 
 
 def icon():
@@ -64,7 +67,27 @@ def system_packages():
     return [(f"Library package {name}", Path("/usr/share/doc") / name / "copyright") for name in sorted(found)]
 
 
-def notices():
+def rust_server():
+    """Builds the server in Rust. Returns the license files of what is in it, or None if this computer cannot build it."""
+    folder = ROOT / "rust"
+    try:
+        subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", str(folder / "target")], cwd=folder, check=True)
+        listed = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=folder, check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"::warning::This app has only the Python server, as the one in Rust did not build: {error}")
+        return None
+    files = [("Rust standard library (Apache License 2.0)", ROOT / "licenses" / "Apache-2.0.txt"),
+             ("Tables of the VP8 format, from RFC 6386", ROOT / "licenses" / "RFC-6386.txt")]
+    for package in json.loads(listed.stdout)["packages"]:
+        if package["source"]:  # not the server itself
+            found = [path for path in Path(package["manifest_path"]).parent.iterdir()
+                     if path.name.upper().startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE"))]
+            assert found, f"{package['name']} has no license file"
+            files += [(f"Rust package {package['name']}", path) for path in sorted(found)]
+    return files
+
+
+def notices(rust):
     """THIRD_PARTY.txt, from the license files of what the app carries with it."""
     pyinstaller = next(path for path in importlib.metadata.files("pyinstaller") if path.name == "COPYING.txt")
     python = next(path for path in (Path(sys.base_prefix) / "LICENSE.txt", Path(sysconfig.get_path("stdlib")) / "LICENSE.txt")
@@ -72,13 +95,17 @@ def notices():
     parts = [(f"Python {platform.python_version()}", python),
              ("Tcl", ROOT / "licenses" / "tcl-license.terms"), ("Tk", ROOT / "licenses" / "tk-license.terms"),
              ("OpenSSL (Apache License 2.0)", ROOT / "licenses" / "Apache-2.0.txt"),
-             ("PyInstaller bootloader", pyinstaller.locate()), *system_packages()]
+             ("PyInstaller bootloader", pyinstaller.locate()), *system_packages(), *(rust or [])]
+    texts = {}  # many Rust packages have the same one
+    for name, path in parts:
+        names = texts.setdefault(Path(path).read_text(encoding="utf-8", errors="replace").strip(), [])
+        if name not in names:
+            names.append(name)
     (ROOT / "THIRD_PARTY.txt").write_text("\n\n".join(
-        f"==== {name} ====\n\n{Path(path).read_text(encoding='utf-8', errors='replace').strip()}"
-        for name, path in parts) + "\n", encoding="utf-8")
+        f"==== {', '.join(names)} ====\n\n{text}" for text, names in texts.items()) + "\n", encoding="utf-8")
 
 
-def build(name="Commander", script="commander.py"):
+def build(name="Commander", script="commander.py", rust=None):
     mac = sys.platform == "darwin"
     options = ["--noconfirm", "--clean", "--name", name, "--paths", str(ROOT), "--specpath", str(BUILD),
                "--workpath", str(BUILD), "--distpath", str(DIST), "--onedir" if mac else "--onefile"]
@@ -88,6 +115,10 @@ def build(name="Commander", script="commander.py"):
         options += ["--version-file", str(windows_details())]
     if mac and name == "Commander-Guest":
         options += ["--osx-bundle-identifier", IDENTIFIER]  # its .pkg installer is known by it
+    if rust:
+        options += ["--add-binary", f"{SERVER}{os.pathsep}."]
+        if sys.platform == "linux":
+            options += ["--add-binary", f"{ENCODER}{os.pathsep}."]
     for name in DATA:
         options += ["--add-data", f"{ROOT / name}{os.pathsep}{name if (ROOT / name).is_dir() else '.'}"]
     subprocess.run([sys.executable, "-m", "PyInstaller", *options, str(ROOT / script)], check=True)
@@ -99,9 +130,10 @@ if __name__ == "__main__":
         info = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
         info["version"] = os.environ["VERSION"]
         (ROOT / "app.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    notices()
-    build()
+    rust = rust_server()
+    notices(rust)
+    build(rust=rust)
     if sys.platform == "linux":  # now that the build says which libraries it took
-        notices()
-        build()
+        notices(rust)
+        build(rust=rust)
     build("Commander-Guest", "commander_guest.py")  # the same libraries, so the same notices

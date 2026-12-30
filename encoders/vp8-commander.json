@@ -1,0 +1,8 @@
+{
+ "name": "VP8 (Commander, experimental)",
+ "codec": "VP8",
+ "encoder": "commandervp8enc name=encoder",
+ "format": "NV12",
+ "plain_format": "BGRx",
+ "unit": 1000
+}

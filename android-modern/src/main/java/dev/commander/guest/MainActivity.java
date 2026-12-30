@@ -223,6 +223,7 @@ public class MainActivity extends AppCompatActivity {
         }
         back.setEnabled(false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        FastScreen.use(this, false);
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .show(WindowInsetsCompat.Type.systemBars());
         if (Prefs.dark(this) != dark) {  // the system switched theme during the session
@@ -512,6 +513,7 @@ public class MainActivity extends AppCompatActivity {
         stayConnected(host);
         if (Build.VERSION.SDK_INT >= 30) web.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        FastScreen.use(this, true);
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());

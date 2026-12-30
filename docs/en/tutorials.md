@@ -1,12 +1,12 @@
 ## Use your phone as a second screen
 1. Start Commander on the computer. The server control window says **Running**.
-2. Click **Open host app**, then **Share a screen**, and pick a screen. The status shows **Sharing**.
-3. Scan the code with the phone. The host app lists the phone as **wants to pair**.
+2. Click **Open host app**, open **Screen** in its sidebar, click **Share a screen**, and pick a screen. The status shows **Sharing**.
+3. Scan the code under **Connect a device** with the phone. The host app lists the phone as **wants to pair**.
 4. Click **Accept**. The phone shows your screen.
 
 ## Control the computer by touch
 1. Use a Windows or Linux computer: a Mac only shows its screen. On Linux, first click **Allow remote control** in the host app. Help says what that allows.
-2. Keep **Encrypted** on in the server control window, so that you can type too.
+2. Keep **Encrypted** on in the server control window or on the host app’s **Server** page, so that you can type too.
 3. Connect the phone or tablet as above.
 4. In **Menu**, set **Touch** to **touchscreen**.
 5. Tap and pinch on the picture. The computer reacts as to a touch screen.
@@ -14,7 +14,7 @@
 
 ## Get a real extra monitor
 1. On KDE, install `krfb`. On Windows, click **Set up virtual monitors** in the host app and install the driver.
-2. In the host app, click **Add virtual monitor**. The system gains a new display.
+2. In the host app, under **Screen**, click **Add virtual monitor**. The system gains a new display.
 3. Arrange it in **Display settings**.
 4. Click **Share a screen** and pick the new monitor. Drag a window onto it and it appears on your device.
 
