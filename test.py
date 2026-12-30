@@ -836,7 +836,7 @@ const assert = require('assert');
 const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
 const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
 for (const good of [file({ prefs: '{"fps":"120","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1', rotate: 12.5, wall: 2, fps: 30, mbps: 5 })),
-  file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
+  file({ prefs: '{"fps":"auto"}' }), file(device({ fps: 240 })), file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
 for (const bad of ['', '[]', file({ prefs: '{"fps":"1e9"}' }), file({ prefs: '{"other":1}' }), file({ prefs: '[]' }), file({ lang: 'constructor' }),
   file(device({ width: 0 })), file(device({ left: '50' })), file(device({ rotate: 360 })), file(device({ wall: 5 })), file(device({ fps: 1 })), file(device({ constructor: 1 })), file({ token: 'x' }),
   file({}, { auto: 'yes' }), file({}, { lang: 'xx' }), file({}, { address: 'a'.repeat(301) })]) assert.equal(parseImport(bad), 'data.invalid', bad);"""], check=True)

@@ -7,62 +7,44 @@
 <link rel="stylesheet" href="/theme.css">
 <script src="/common.js"></script>
 <style>
-  body { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
-  aside { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 1.5rem; padding: 1.25rem .75rem;
-          border-right: 1px solid var(--border); overflow-y: auto; }
-  aside .brand { padding: 0 .5rem; }
-  nav { display: flex; flex-direction: column; gap: .25rem; }
-  nav a { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; padding: 0 1rem; border-radius: 1.4rem;
-          color: var(--fg); text-decoration: none; font-weight: 500; }
-  nav a:hover { background: var(--hover); }
-  nav a[aria-current] { background: var(--tonal); color: var(--on-tonal); }
-  #asking { min-width: 1.4rem; padding: 0 .4rem; border-radius: .7rem; background: var(--primary); color: #fff; font-size: .75rem;
+  #asking { min-width: 1.4rem; margin-left: .5rem; padding: 0 .4rem; border-radius: .7rem; background: var(--primary); color: #fff; font-size: .75rem;
             line-height: 1.4rem; text-align: center; }
-  .foot { margin-top: auto; }
-  main { width: 100%; max-width: 46rem; margin: 0 auto; padding: 0 1rem 2rem; }
-  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; min-height: 5rem; }
-  header h2 { margin: 0 .25rem; font-size: 1.5rem; color: var(--fg); }
   #status { white-space: normal; }
   section[inert] { opacity: .45; }
-  #power { margin: 1rem 0 0; }
-  #power button { flex: 1; }
+  section > .card + .card, section > .card + ul { margin-top: .75rem; }
   #output { height: 14rem; overflow: auto; white-space: pre-wrap; font-size: .8rem; }
-  @media (max-width: 44rem) {
-    body { display: block; }
-    aside { position: static; height: auto; gap: .75rem; padding: .75rem 1rem; border-right: 0; border-bottom: 1px solid var(--border); }
-    nav { flex-flow: row wrap; }
-    .foot { margin: 0; }
-  }
-  .card > * { padding: .75rem 1rem; margin: 0; }
-  .field { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
-  #encoders p { margin: 0; }
+  #quit { margin-top: .75rem; }
   #encoderstate { white-space: pre-line; }
+  small { display: block; }
   .big { font-size: 1.25rem; font-weight: 500; }
-  #pin { letter-spacing: .12em; }
+  #pin { font-size: 2rem; line-height: 1.2; letter-spacing: .12em; }
+  #named { margin: 0; overflow-wrap: anywhere; }
   #fingerprint { display: block; font-size: .72rem; margin-top: .25rem; }
-  /* each device is a row of the list, so the list itself has no background */
-  #devices { list-style: none; padding: 0; margin: 0; background: none; }
-  #devices:empty { display: none; }
-  #empty { border-radius: var(--radius) !important; }
-  #devices > li:first-child { border-top-left-radius: var(--inner); border-top-right-radius: var(--inner); }
-  #devices > li { padding: .75rem 1rem; }
-  .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .who b { font-weight: 500; }
-  details > summary { cursor: pointer; color: var(--muted); margin-top: .4rem; }
-  details > summary:hover { color: var(--fg); }
-  fieldset { border: 0; margin: 0; padding: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; }
-  fieldset label { display: flex; align-items: center; gap: .4rem; }
-  fieldset strong { flex-basis: 100%; font-weight: 500; font-size: .8rem; color: var(--muted); }
-  input[type=number] { width: 5.5rem; }
-  #size { width: 7.5rem; }
-  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem; background: var(--card); border-radius: var(--radius); }
-  .connect > * { background: none; margin: 0 !important; }  /* side by side, not stacked rows */
-  .connect > div { flex: 1; min-width: 14rem; }
-  .connect figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
-  .connect img { border-radius: var(--radius); }
-  #peek > summary { padding: 0; margin: 0; }
-  video { display: block; width: 100%; margin-top: .75rem; border-radius: var(--radius); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; }
+  .who b { display: block; font-weight: 500; }
+  .who .mono { display: inline; margin-left: .5rem; }
+  li details { margin-top: .5rem; color: var(--muted); }
+  summary:hover { color: var(--fg); }
+  /* a device's settings: names on the left and controls on the right, in as many columns as fit */
+  fieldset { border: 0; margin: 0; padding: .5rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .25rem 2rem; color: var(--fg); }
+  fieldset label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 3rem; }
+  fieldset .row, fieldset h2 { grid-column: 1 / -1; }
+  fieldset h2 { margin: 1rem 0 0; }
+  input[type=number] { width: 6rem; }
+  #columns, #rows { width: 4.5rem; }
+  #size { width: 8rem; }
+  .all { flex-basis: 100%; }
+  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem 2rem; padding: 1.5rem; background: var(--card); }
+  .connect > * { background: none; margin: 0 !important; padding: 0; }  /* side by side, not stacked rows */
+  .connect > div { flex: 1 1 16rem; display: grid; align-content: center; gap: 1.5rem; }
+  .connect p { margin: 0; }
+  .connect figure { flex: 0 1 15rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .75rem; }
+  .connect figcaption { text-align: center; }
+  .connect img { width: 100%; height: auto; border-radius: var(--radius); }
+  video { display: block; width: 100%; margin-top: .75rem; border-radius: 1rem; }
 </style>
+<body class="app">
 <aside>
   <div class="brand"><i aria-hidden="true"></i><h1>Commander</h1></div>
   <nav>
@@ -71,7 +53,7 @@
     <a href="#page-screen" data-i18n="host.screen">Screen</a>
     <a href="#page-devices"><span data-i18n="host.devices">Devices</span><span id="asking" hidden></span></a>
   </nav>
-  <div class="foot row">
+  <div class="foot">
     <a id="update" target="_blank" rel="noopener" hidden></a>
     <button id="help" class="ghost" data-i18n="help.about"></button>
   </div>
@@ -81,81 +63,80 @@
   <!-- The same as the control window (host.py), so that either one is enough. -->
   <section id="page-server">
     <div class="card">
-      <p><span id="running" class="badge"></span></p>
-      <p class="field"><span><label for="encrypt" data-i18n="tk.encrypted"></label><br><small id="later" class="muted" data-i18n="host.nextStart" hidden></small></span><input type="checkbox" id="encrypt"></p>
+      <div class="field"><span id="running" class="badge"></span>
+        <span><button id="startserver" class="primary" data-i18n="tk.start">Start</button><button id="stopserver" data-i18n="tk.stop">Stop</button></span></div>
+      <p class="field"><span class="text"><label for="encrypt" data-i18n="tk.encrypted"></label><small id="later" class="muted" data-i18n="host.nextStart" hidden></small></span><input type="checkbox" id="encrypt"></p>
       <p class="field"><label for="boot" data-i18n="tk.boot"></label><input type="checkbox" id="boot"></p>
     </div>
-    <p id="power" class="row">
-      <button id="startserver" class="primary" data-i18n="tk.start">Start</button>
-      <button id="stopserver" data-i18n="tk.stop">Stop</button>
-      <button id="openwindow" data-admin="window" data-i18n="host.openServer">Open server app</button>
-    </p>
+    <div class="card">
+      <button id="openwindow" class="item" data-admin="window" data-i18n="host.openServer">Open server app</button>
+      <button class="item" data-admin="guest" data-i18n="tk.guest"></button>
+      <button id="settings" class="item" data-i18n="nav.settings"></button>
+    </div>
     <h2 data-i18n="tk.output">Server output</h2>
     <div class="card"><pre id="output" class="mono" tabindex="0"></pre></div>
-    <p class="row">
-      <button data-admin="guest" data-i18n="tk.guest"></button>
-      <button id="settings" data-i18n="nav.settings"></button>
-      <button id="quit" data-admin="quit" class="ghost danger" style="margin-left: auto" data-i18n="host.quit">Quit</button>
-    </p>
+    <button id="quit" data-admin="quit" class="ghost danger" data-i18n="host.quit">Quit</button>
   </section>
   <section id="page-connect" hidden>
     <div class="card connect">
       <figure>
-        <img id="qr" data-i18n-alt="host.qr" alt="" width="196" height="196" hidden>
+        <img id="qr" data-i18n-alt="host.qr" alt="" width="240" height="240" hidden>
         <figcaption id="caption" class="muted"></figcaption>
         <select id="address" data-i18n-aria-label="host.network" hidden></select>
       </figure>
       <div>
-        <p class="field"><span class="muted" data-i18n="host.address">Guest address</span><code id="urls" class="big"></code></p>
-        <p id="named" class="muted" style="overflow-wrap: anywhere"></p>
-        <p class="field"><span class="muted" data-i18n="pin"></span><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost" data-i18n="host.newPin">New PIN</button></span></p>
-        <p id="encryption" class="muted"></p>
-        <p id="input" class="muted"></p>
-        <p class="row"><button id="allow" data-admin="input" data-i18n="host.allowInput" hidden></button><button data-admin="hotspot" data-i18n="host.hotspot"></button></p>
+        <p><small class="muted" data-i18n="host.address">Guest address</small><code id="urls" class="big"></code><small id="named" class="muted"></small></p>
+        <p><small class="muted" data-i18n="pin"></small><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost" data-i18n="host.newPin">New PIN</button></span></p>
       </div>
+    </div>
+    <div class="card">
+      <p class="field"><span id="input" class="text"></span><button id="allow" data-admin="input" data-i18n="host.allowInput" hidden></button></p>
+      <p id="encryption"></p>
+      <button class="item" data-admin="hotspot" data-i18n="host.hotspot"></button>
     </div>
   </section>
   <section id="page-screen" hidden>
     <div class="card">
       <p class="row">
         <button id="share" class="primary" data-i18n="host.share">Share a screen</button>
-        <button id="stop" data-i18n="host.stopSharing">Stop sharing</button>
-        <label><input type="checkbox" id="sound"> <span data-i18n="host.sound"></span></label>
+        <button id="stop" data-i18n="host.stopSharing" hidden>Stop sharing</button>
       </p>
-      <p class="field"><label for="fps" class="muted" data-i18n="guest.fps"></label>
-        <select id="fps"><option value="" data-i18n="guest.fit"></option><option value="240">240 fps</option><option value="165">165 fps</option><option value="144">144 fps</option><option value="120">120 fps</option><option value="90">90 fps</option><option value="75">75 fps</option><option value="60">60 fps</option><option value="50">50 fps</option><option value="45">45 fps</option><option value="30">30 fps</option><option value="24">24 fps</option><option value="20">20 fps</option><option value="15">15 fps</option></select></p>
+      <p class="field"><label for="sound" data-i18n="host.sound"></label><input type="checkbox" id="sound"></p>
       <p class="field">
-        <label for="screen" class="muted" data-i18n="host.landsOn">Touch lands on</label>
+        <label for="screen" data-i18n="host.landsOn">Touch lands on</label>
         <span class="row"><select id="screen"><option value="" data-i18n="host.wholeDesktop"></option></select><button id="list" data-i18n="host.listScreens">List screens</button></span>
       </p>
-      <div id="encoders">
-        <p class="field"><label for="encoder" class="muted" data-i18n="host.encoder"></label>
-          <span class="row"><select id="encoder"></select><button data-admin="encoders" data-i18n="host.encoderAdd"></button></span></p>
-        <p><small id="encoderstate" class="muted" role="status"></small></p>
-      </div>
       <details id="peek"><summary data-i18n="host.preview">Preview</summary><video id="preview" autoplay muted playsinline></video></details>
-      <p class="row">
-        <button data-admin="settings" data-i18n="host.displaySettings"></button>
-        <span id="arrange" class="row"><button data-mode="extend" data-i18n="host.extend"></button><button data-mode="clone" data-i18n="host.duplicate"></button></span>
-        <button id="driver" data-i18n="host.driver" hidden></button>
-        <span id="virtual" class="row" hidden><input id="size" value="1920x1080" data-i18n-aria-label="host.monitorSize">
-          <button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span>
-      </p>
+    </div>
+    <h2 data-i18n="guest.picture">Picture</h2>
+    <div class="card">
+      <p class="field"><label for="fps" data-i18n="guest.fps"></label>
+        <select id="fps"><option value="" data-i18n="guest.fit"></option><option value="240">240 fps</option><option value="165">165 fps</option><option value="144">144 fps</option><option value="120">120 fps</option><option value="90">90 fps</option><option value="75">75 fps</option><option value="60">60 fps</option><option value="50">50 fps</option><option value="45">45 fps</option><option value="30">30 fps</option><option value="24">24 fps</option><option value="20">20 fps</option><option value="15">15 fps</option></select></p>
+      <p class="field" id="encoders"><span class="text"><label for="encoder" data-i18n="host.encoder"></label><small id="encoderstate" class="muted" role="status"></small></span>
+        <span class="row"><select id="encoder"></select><button data-admin="encoders" data-i18n="host.encoderAdd"></button></span></p>
+    </div>
+    <h2 data-i18n="host.monitors">Monitors</h2>
+    <div class="card">
+      <button class="item" data-admin="settings" data-i18n="host.displaySettings"></button>
+      <p id="arrange" class="row"><button data-mode="extend" data-i18n="host.extend"></button><button data-mode="clone" data-i18n="host.duplicate"></button></p>
+      <button id="driver" class="item" data-i18n="host.driver" hidden></button>
+      <p id="virtual" class="field" hidden><label for="size" data-i18n="host.monitorSize"></label>
+        <span class="row"><input id="size" value="1920x1080"><button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span></p>
     </div>
   </section>
   <section id="page-devices" hidden>
     <div class="card">
       <p class="field"><label for="open" data-i18n="host.open"></label><input type="checkbox" id="open" checked></p>
-      <p class="field"><span><label for="cable" data-i18n="host.cable"></label><br><small id="cablestate" class="muted"></small></span><input type="checkbox" id="cable"></p>
-      <p class="field" id="wall"><label for="which" class="muted" data-i18n="host.wall"></label><span class="row">
+      <p class="field"><span class="text"><label for="cable" data-i18n="host.cable"></label><small id="cablestate" class="muted"></small></span><input type="checkbox" id="cable"></p>
+      <p class="field" id="wall"><label for="which" data-i18n="host.wall"></label><span class="row">
         <select id="which"><option>1</option><option>2</option><option>3</option><option>4</option></select>
         <input type="number" id="columns" min="1" max="8" value="2" data-i18n-aria-label="host.columns"> ×
         <input type="number" id="rows" min="1" max="8" value="1" data-i18n-aria-label="host.rows">
-        <button id="tile" data-i18n="host.tile"></button><button id="untile" class="ghost" data-i18n="host.untile"></button>
-        <button id="wallshare" class="ghost"></button><button id="wallmain" class="ghost" data-i18n="dev.useMain"></button></span></p>
-      <p id="empty" class="muted" data-i18n="host.noDevices">No devices yet.</p>
-      <ul id="devices" class="segments" aria-live="polite"></ul>
+        <button id="tile" data-i18n="host.tile"></button></span>
+        <span class="row all"><button id="untile" data-i18n="host.untile"></button><button id="wallshare"></button><button id="wallmain" data-i18n="dev.useMain"></button></span></p>
+      <p id="empty" class="field"><span class="muted" data-i18n="host.noDevices">No devices yet.</span><button id="first" data-i18n="host.connect"></button></p>
     </div>
+    <ul id="devices" class="segments" aria-live="polite"></ul>
   </section>
 </main>
 <script>
@@ -168,6 +149,7 @@ const links = [...document.querySelectorAll('nav a')];
 function turnPage() {
   const current = links.find(link => link.hash === location.hash) || links[0];
   for (const link of links) {
+    if (link === current) link.scrollIntoView({ block: 'nearest', inline: 'center' });
     link === current ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current');
     $(link.hash.slice(1)).hidden = link !== current;
   }
@@ -180,6 +162,7 @@ turnPage();
 sessionStorage.setItem('hostKey', config.key);
 sessionStorage.setItem('back', location.href);
 if (!pref('setup') && !config.paired) location.replace('/pages#setup');
+$('first').onclick = () => { location.hash = '#page-connect'; };
 $('settings').onclick = () => window.open('/pages#settings');
 $('openwindow').hidden = !config.window;
 $('quit').hidden = config.window;  // closing the control window does that
@@ -264,6 +247,7 @@ function status() {
   const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
   say(!running ? t('tk.stopped') : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
   $('status').dataset.state = stream || own.size ? 'connected' : '';
+  $('stop').hidden = !stream && !own.size;
 }
 
 // Map a point on the shared picture to a point on the whole desktop (both 0..1).
@@ -579,7 +563,7 @@ const element = (tag, properties = {}, ...children) => {
   return node;
 };
 
-const field = (label, input) => element('label', {}, label + ' ', input);
+const field = (label, input) => element('label', {}, element('span', { textContent: label }), input);
 const permissions = id => ['pointer', 'keyboard'].map(key => field(t('dev.' + key), element('input', {
   type: 'checkbox', checked: settings(id)[key], onchange: e => change(id, { [key]: e.target.checked }) })));
 
@@ -592,25 +576,26 @@ function deviceSettings(device) {
   const select = (key, options, value = Number) => element('select', {
     onchange: e => change(id, { [key]: value(e.target.value) }) },
     ...options.map(([v, text]) => new Option(text, v, false, String(s[key]) === String(v))));
-  const screens = [['', t('dev.sameAsAbove')],
+  const screens = [['', t('dev.asScreen')],
     ...(details?.screens || []).map((screen, i) => [i, screen.label || t('dev.screenN', { n: i + 1 })])];
   return element('fieldset', {},
-    element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
-      onclick: () => shareWith(id) }),
-    ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
-    ...(canExtend() && sizes.has(id) ? [element('button', {
-      textContent: t('dev.addMonitor', { size: sizes.get(id) }),
-      onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : []),
+    element('div', { className: 'row' },
+      element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
+        onclick: () => shareWith(id) }),
+      ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
+      ...(canExtend() && sizes.has(id) ? [element('button', {
+        textContent: t('dev.addMonitor', { size: sizes.get(id) }),
+        onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : [])),
     ...permissions(id),
     field(t('host.landsOn'), select('screen', screens, String)),
     field(t('dev.fps'), number('fps', 5, 240)), field(t('dev.mbps'), number('mbps', 1, 100)),
-    element('strong', { textContent: t('dev.wall') }),
+    element('h2', { textContent: t('dev.wall') }),
     field(t('host.wall'), select('wall', [1, 2, 3, 4].map(n => [n, n]))),
+    field(t('dev.rotate'), number('rotate', 0, 359)),
     field(t('dev.left'), number('left', 0, 99)), field(t('dev.top'), number('top', 0, 99)),
     field(t('dev.width'), number('width', 1, 100)), field(t('dev.height'), number('height', 1, 100)),
-    field(t('dev.rotate'), number('rotate', 0, 359)),
-    field(t('dev.flip'), check('flip')),
-    field(t('dev.brightness'), number('brightness', -50, 50)), field(t('dev.contrast'), number('contrast', -50, 50)));
+    field(t('dev.brightness'), number('brightness', -50, 50)), field(t('dev.contrast'), number('contrast', -50, 50)),
+    field(t('dev.flip'), check('flip')));
 }
 
 function render() {
@@ -655,8 +640,8 @@ function showServer(server) {
   if (running && !server.running) { running = false; stop(); }
   $('running').textContent = t(running ? 'tk.running' : 'tk.stopped');
   $('running').dataset.state = running ? 'connected' : '';
-  $('startserver').disabled = running;
-  $('stopserver').disabled = !running;
+  $('startserver').hidden = $('startserver').disabled = running;
+  $('stopserver').hidden = $('stopserver').disabled = !running;
   for (const link of links.slice(1)) $(link.hash.slice(1)).inert = !running;
   $('encrypt').checked = server.encrypt;
   $('boot').checked = server.boot;

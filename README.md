@@ -56,7 +56,7 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 
 | Server | A new device asks to pair |
 |-|-|
-| <img src="screenshots/host-server.png" width="430" alt="The host app's Server page: running, two switches, Start, Stop, Open server app and the server's output"> | <img src="screenshots/host-pairing-request.png" width="430" alt="The host app's Devices page, with Accept, Allow once and Reject for a phone and a connected tablet"> |
+| <img src="screenshots/host-server.png" width="430" alt="The host app's Server page: running with a Stop button, two switches, links to the server and guest apps and the settings, and the server's output"> | <img src="screenshots/host-pairing-request.png" width="430" alt="The host app's Devices page, with Accept, Allow once and Reject for a phone and a connected tablet"> |
 
 | Control | Effect |
 |-|-|

@@ -38,6 +38,13 @@ function translate(scope = document) {
     for (const e of scope.querySelectorAll(`[data-i18n-${name}]`)) e.setAttribute(name, t(e.getAttribute(`data-i18n-${name}`)));
 }
 
+// What this device is called until the user says otherwise.
+function deviceName() {
+  const agent = navigator.userAgent;
+  return /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows PC'
+    : /iPhone|iPad/.test(agent) ? 'iPhone / iPad' : /Linux/.test(agent) ? 'Linux PC' : t('guest.device');
+}
+
 // A prefilled report the user reviews and sends. No names, addresses or messages: issues are public.
 function platform() {
   const agent = navigator.userAgent;
