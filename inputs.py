@@ -1,6 +1,7 @@
 """Mouse, keyboard and multi-touch injection for Linux (uinput) and Windows (SendInput). Standard library only."""
 import ctypes
 import os
+import socket
 import struct
 import subprocess
 import sys
@@ -29,15 +30,61 @@ KEYCODES.update({name: codes[0] for name, codes in _EXTENDED.items()})
 
 _DEAD = {"\u0300": "dead_grave", "\u0301": "dead_acute", "\u0302": "dead_circumflex",
          "\u0303": "dead_tilde", "\u0308": "dead_diaeresis"}
+# Characters that layouts have only as a dead key: that and a space
+_ALONE = {"`": "dead_grave", "^": "dead_circumflex", "~": "dead_tilde"}
+# What phones write by themselves, and what comes closest where the layout lacks it
+_PLAIN = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2013": "-", "\u2014": "-",
+          "\u2026": "...", "\u00a0": " ", "\u202f": " "}
+
+
+def wayland_keymap():
+    """The keymap that a Wayland desktop gives to every program, or None. This is its protocol, without its library.
+    X11's answer is no help there: it is that of Xwayland, which often says "us" whatever the desktop uses."""
+    place, fds, data, seat = os.environ.get("WAYLAND_DISPLAY"), [], b"", None
+    if not place:
+        return None
+
+    def request(target, what, *numbers, text=b""):  # the only text comes after the first number
+        body = b"".join([struct.pack("=I", numbers[0]), text, struct.pack(f"={len(numbers) - 1}I", *numbers[1:])])
+        return struct.pack("=II", target, (8 + len(body)) << 16 | what) + body
+
+    try:
+        with socket.socket(socket.AF_UNIX) as desktop:
+            desktop.settimeout(2)
+            desktop.connect(os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), place))
+            desktop.sendall(request(1, 1, 2) + request(1, 0, 3))  # what is there? 2 lists it, 3 says that it is done
+            while True:
+                while len(data) < 8 or len(data) < struct.unpack_from("=I", data, 4)[0] >> 16:
+                    part, more, _flags, _from = socket.recv_fds(desktop, 4096, 4)
+                    if not part:
+                        return None
+                    data, fds = data + part, fds + more
+                target, what = struct.unpack_from("=II", data)
+                body, data = data[8:what >> 16], data[max(8, what >> 16):]
+                if target == 2 and body[8:16] == b"wl_seat\0":
+                    seat = seat or struct.unpack_from("=I", body)[0]
+                elif target == 3 and seat:  # the seat becomes 4, its keyboard 5, and 6 says that it is done
+                    desktop.sendall(request(2, 0, seat, 1, 4, text=struct.pack("=I", 8) + b"wl_seat\0")
+                                    + request(4, 1, 5) + request(1, 0, 6))
+                elif target == 5 and what & 0xFFFF == 0:
+                    return os.pread(fds[0], struct.unpack_from("=I", body, 4)[0], 0).rstrip(b"\0") or None
+                elif target in (3, 6) or (target == 1 and what & 0xFFFF == 0):  # no seat, no keyboard, or an error
+                    return None
+    except (OSError, struct.error, IndexError):
+        return None
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def host_layout():
-    """(layout, variant) of this Linux desktop."""
+    """(layout, variant) of this Linux desktop, where wayland_keymap() finds nothing."""
     # shortcut: with several layouts the first is assumed active, query the desktop if that is wrong
     found = {"layout": os.environ.get("XKB_DEFAULT_LAYOUT", "us"),
              "variant": os.environ.get("XKB_DEFAULT_VARIANT", "")}
     try:
-        query = subprocess.run(["setxkbmap", "-query"], capture_output=True, text=True, timeout=3).stdout
+        query = "" if os.environ.get("WAYLAND_DISPLAY") else subprocess.run(
+            ["setxkbmap", "-query"], capture_output=True, text=True, timeout=3).stdout
         found.update((k, v.strip()) for k, _, v in (line.partition(":") for line in query.splitlines())
                      if k in found)
     except (OSError, subprocess.TimeoutExpired):
@@ -45,12 +92,13 @@ def host_layout():
     return found["layout"].split(",")[0], found["variant"].split(",")[0]
 
 
-def key_table(layout, variant=""):
-    """Which key, with which modifiers, types each character in this layout (uses libxkbcommon)."""
+def key_table(layout, variant="", keymap=None):
+    """Which key, with which modifiers, types each character in this layout, or in this keymap (uses libxkbcommon)."""
     from ctypes import POINTER, byref, c_char_p, c_int, c_uint32, c_void_p
     xkb = ctypes.CDLL("libxkbcommon.so.0")
-    xkb.xkb_context_new.restype = xkb.xkb_keymap_new_from_names.restype = c_void_p
+    xkb.xkb_context_new.restype = xkb.xkb_keymap_new_from_names.restype = xkb.xkb_keymap_new_from_string.restype = c_void_p
     xkb.xkb_keymap_new_from_names.argtypes = [c_void_p, c_void_p, c_int]
+    xkb.xkb_keymap_new_from_string.argtypes = [c_void_p, c_char_p, c_int, c_int]
     xkb.xkb_keymap_key_get_syms_by_level.argtypes = [c_void_p, c_uint32, c_uint32, c_uint32,
                                                     POINTER(POINTER(c_uint32))]
     xkb.xkb_keysym_to_utf32.argtypes = [c_uint32]
@@ -61,7 +109,9 @@ def key_table(layout, variant=""):
         _fields_ = [(n, c_char_p) for n in ("rules", "model", "layout", "variant", "options")]
 
     names = Names(b"evdev", b"pc105", layout.encode(), variant.encode(), None)
-    keymap = xkb.xkb_keymap_new_from_names(xkb.xkb_context_new(0), byref(names), 0)
+    context = xkb.xkb_context_new(0)
+    keymap = keymap and xkb.xkb_keymap_new_from_string(context, keymap, 1, 0)
+    keymap = keymap or xkb.xkb_keymap_new_from_names(context, byref(names), 0)
     if not keymap:
         return {}
     table, name = {}, ctypes.create_string_buffer(64)
@@ -90,6 +140,11 @@ def keystrokes(table, text):
         if len(marks) == 1 and _DEAD.get(marks[0]) in table and base in table:
             yield table[_DEAD[marks[0]]]
             yield table[base]
+        elif _ALONE.get(character) in table:
+            yield table[_ALONE[character]]
+            yield table[" "]
+        else:
+            yield from keystrokes(table, _PLAIN.get(character, ""))
 
 
 class Touches:
@@ -216,7 +271,7 @@ class UInput(Touches):
     def text(self, text):
         if self.table is None:
             try:
-                self.table = key_table(*host_layout())
+                self.table = key_table(*host_layout(), wayland_keymap())
             except OSError:  # no libxkbcommon
                 self.table = {}
         for code, modifiers in keystrokes(self.table, text):
@@ -224,6 +279,7 @@ class UInput(Touches):
                 self._emit(self.keyboard, (1, key, 1))
             for key in (code, *reversed(modifiers)):
                 self._emit(self.keyboard, (1, key, 0))
+            time.sleep(.001)  # the kernel holds 64 events: of a long text, the desktop would miss some
 
 
 class TouchInfo(ctypes.Structure):

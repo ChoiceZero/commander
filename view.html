@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Commander</title>
 <link rel="icon" href="/icon.svg">
 <!-- On an iPhone, "Add to Home Screen" makes it an app without Safari's bars. -->
@@ -25,10 +25,10 @@
   #pin { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .3em; text-align: center; font-size: 1.1rem; }
   #status:empty { display: none; }
   #status { color: var(--muted); text-align: center; }
-  #stage { position: fixed; inset: 0; display: none; background: #000; }
+  #stage { position: fixed; left: 0; top: var(--top, 0); width: 100%; height: 100%; display: none; background: #000; }
   #video { position: absolute; max-width: none; }
-  #pad { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  #tools { position: fixed; top: .5rem; right: .5rem; display: none; }
+  #pad { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #tools { position: fixed; top: calc(var(--top, 0px) + .5rem); right: .5rem; display: none; }
   #tools button { opacity: .5; box-shadow: 0 2px 8px #0006; }
   #tools button:hover, #tools button:focus-visible, #tools button[aria-expanded=true] { opacity: 1; }
   #type { width: 2.75rem; padding: 0; margin-right: .5rem; }
@@ -49,9 +49,10 @@
                  background-position: right .25rem center; text-align: right; text-align-last: right; }
   #menu small { display: block; margin: .75rem 1rem .25rem; color: var(--muted); }
   #menu small:empty { display: none; }
-  #typing { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
+  /* at the top, where no on-screen keyboard covers it: an iPhone would push the page up */
+  #typing { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
   /* At the top: an on-screen keyboard covers the bottom, and not every WebView says so. No `gap`: old WebViews. */
-  #keys { position: fixed; top: 4rem; left: 0; right: 0; display: flex; overflow-x: auto; padding: 0 .5rem; touch-action: pan-x; }
+  #keys { position: fixed; top: calc(var(--top, 0px) + 4rem); left: 0; right: 0; display: flex; overflow-x: auto; padding: 0 .5rem; touch-action: pan-x; }
   #keys button { flex: none; min-width: 2.75rem; padding: 0 .75rem; margin-right: .25rem; opacity: .8; user-select: none; -webkit-user-select: none; }
   #keys button[aria-pressed=true] { background: var(--primary); color: #fff; opacity: 1; }
   .live main { display: none; }
@@ -153,7 +154,21 @@ $('assist').onclick = () => { menu(false); window.open('/pages#help'); };
 
 // ---- picture: crop, rotation and flip come from the host's video wall settings ----
 let shape = null;  // the current layout, also used to map touches back onto the picture
+let room = {}, whole = 0, wide = true;  // what the on-screen keyboard leaves free, how high that is without it, and the way the screen is held
+const focused = () => document.activeElement === typing;
+function measure() {
+  const seen = window.visualViewport;  // on an iPhone, only this one gets smaller
+  const width = innerWidth, height = seen ? Math.round(seen.height * seen.scale) : innerHeight;
+  // It was closed with the phone's own button, which leaves the focus where it is.
+  if (focused() && width === room.width && height > whole - 20 && room.height < whole - 100) typing.blur();
+  if (!focused()) [whole, wide] = [height, width > height];
+  else if (width !== room.width) [whole, wide] = [room.width, width > room.width];  // turned while typing: the height says nothing then
+  room = { width, height, top: seen ? Math.max(0, Math.round(seen.offsetTop)) : 0 };
+  $('stage').style.height = height + 'px';
+  document.body.style.setProperty('--top', room.top + 'px');
+}
 function layout() {
+  measure();
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw) return;
   const { crop: c, flip } = view;
@@ -161,18 +176,21 @@ function layout() {
   let { rotate } = view, turned = Math.round(rotate / 90) % 2 !== 0;
   const tilted = rotate % 90 !== 0;
   // A wide picture on an upright phone, or the other way round, may turn to fill it.
-  if (prefs.turn && ((vw * c.w > vh * c.h) !== turned) !== (innerWidth > innerHeight)) {
+  if (prefs.turn && ((vw * c.w > vh * c.h) !== turned) !== wide) {
     rotate = (rotate + 90) % 360;
     turned = !turned;
   }
-  const scale = Math.min(innerWidth / (turned ? vh * c.h : vw * c.w), innerHeight / (turned ? vw * c.w : vh * c.h));
+  const scale = Math.min(room.width / (turned ? vh * c.h : vw * c.w), room.height / (turned ? vw * c.w : vh * c.h));
   const width = vw * scale, height = vh * scale;
+  // In the middle, but under the key bar where there is room for both.
+  const half = scale * (turned ? vw * c.w : vh * c.h) / 2, bar = $('keys');
+  room.middle = bar.hidden ? room.height / 2 : Math.min(Math.max(room.height / 2, bar.offsetTop - room.top + bar.offsetHeight + half), room.height - half);
   const centreX = (c.x + c.w / 2) * width, centreY = (c.y + c.h / 2) * height;
   // Tilted, the screen's corners reach past that part, so show and allow the picture around it.
   shape = { width, height, c, rotate, flip, reach: tilted ? { x: 0, y: 0, w: 1, h: 1 } : c };
   Object.assign(video.style, {
     width: width + 'px', height: height + 'px',
-    left: innerWidth / 2 - centreX + 'px', top: innerHeight / 2 - centreY + 'px',
+    left: room.width / 2 - centreX + 'px', top: room.middle - centreY + 'px',
     transformOrigin: `${centreX}px ${centreY}px`,
     transform: rotate || flip ? `rotate(${rotate}deg) scaleX(${flip ? -1 : 1})` : '',
     // Set only when needed: even a no-op filter or clip makes the browser redraw every frame.
@@ -183,6 +201,7 @@ function layout() {
   });
 }
 addEventListener('resize', () => { layout(); sendConfig(); });
+if (window.visualViewport) visualViewport.onresize = visualViewport.onscroll = layout;
 video.onresize = layout;
 
 // A movement on this screen, as a fraction of the whole shared picture.
@@ -195,7 +214,7 @@ const limit = (v, low, size) => Math.max(low, Math.min(low + size, v));
 const inside = p => ({ x: limit(p.x, shape.reach.x, shape.reach.w), y: limit(p.y, shape.reach.y, shape.reach.h) });
 function point(e) {
   if (!shape) return { x: 0.5, y: 0.5 };
-  const d = delta(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2);
+  const d = delta(e.clientX - room.width / 2, e.clientY - room.top - room.middle);
   return inside({ x: shape.c.x + shape.c.w / 2 + d.x, y: shape.c.y + shape.c.h / 2 + d.y });
 }
 
@@ -254,7 +273,7 @@ function hint() {
 }
 function keyboard() {
   if (!canType()) return;
-  document.activeElement === typing ? typing.blur() : typing.focus();
+  focused() ? typing.blur() : typing.focus();
 }
 $('keyboard').onclick = () => { menu(false); typing.focus(); };
 $('type').onclick = () => {
@@ -296,7 +315,9 @@ function onKey(e) {
     return;
   }
   // Soft keyboards report no usable key here; their text arrives as input events.
-  if (paused || !canType() || !e.code || e.key === 'Unidentified' || e.isComposing) return;
+  if (paused || !canType() || !e.code || e.code === 'Unidentified' || e.key === 'Unidentified' || e.isComposing) return;
+  // Some do name a key, but as on an English keyboard. What it types is right in any language.
+  if (press && mobile && e.target === typing && Array.from(e.key).length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) return;
   if (press) down.add(e.code); else if (!down.delete(e.code)) return;
   e.preventDefault();
   send({ t: 'key', code: e.code, down: press });
@@ -308,21 +329,39 @@ addEventListener('blur', releaseInput);
 
 const tap = code => { send({ t: 'key', code, down: true }); send({ t: 'key', code, down: false }); };
 // Send what changed in the box, so that words an on-screen keyboard is still composing arrive as typed.
-// It always starts with one space, so that Backspace has something to delete and is reported.
-let typed = [' '];
-const reset = () => { typing.value = ' '; typing.setSelectionRange(1, 1); typed = [' ']; };
-typing.onfocus = () => { reset(); $('keys').hidden = false; };
-typing.onblur = () => { letGo(); $('keys').hidden = true; };
+// It always starts with some filler, so that Backspace has what to delete and is reported, also when it is held down.
+// Not only spaces: a keyboard that deletes whole words would take them all at once.
+const START = [...', '.repeat(250)];
+const UNSENT = START.map(() => false);
+let typed = START, sent = UNSENT, refill;  // sent: which characters of the box the host has. The filler it has not.
+const reset = () => {
+  clearTimeout(refill);
+  typing.value = START.join('');
+  typing.setSelectionRange(START.length, START.length);
+  typed = START;
+  sent = UNSENT;
+};
+typing.onfocus = () => { reset(); $('keys').hidden = false; layout(); };
+typing.onblur = () => { clearTimeout(refill); letGo(); $('keys').hidden = true; layout(); };
 typing.oninput = e => {
   if (paused || !canType()) return reset();
   const now = Array.from(typing.value);
-  let same = 0;
+  let same = 0, tail = 0;
   while (same < typed.length && typed[same] === now[same]) same++;
-  for (let i = same; i < typed.length; i++) tap('Backspace');
-  if (now.length > same) send({ t: 'text', text: now.slice(same).join('') });
+  // Some keyboards edit in the middle, even of the filler. What the host has after that place is typed there again.
+  while (tail < Math.min(typed.length, now.length) - same && typed[typed.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  const end = typed.length - tail, gone = sent.slice(same, end), filler = gone.filter(had => !had).length;
+  const after = typed.slice(end).filter((_, i) => sent[end + i]);
+  // At most a word's worth of filler at once: "select all" and delete must not take 500 characters from the host.
+  for (let i = gone.length - filler + after.length + Math.min(filler, 20); i > 0; i--) tap('Backspace');
+  const fresh = now.slice(same, now.length - tail), added = [...fresh, ...after];
+  for (let i = 0; i < added.length; i += 1000) send({ t: 'text', text: added.slice(i, i + 1000).join('') });  // the host takes no more at once
   typed = now;
-  if (letGo()) return reset();  // it was a shortcut, so there is no text to correct later
-  if (!e.isComposing && (!now.length || now.length > 100)) reset();
+  sent = [...sent.slice(0, same), ...fresh.map(() => true), ...sent.slice(end)];
+  if (letGo() || !now.length) return reset();  // after a shortcut, there is no text to correct later
+  // Only in a pause: a keyboard that repeats Backspace remembers the text, and would go on in the wrong place.
+  clearTimeout(refill);
+  if (!e.isComposing && (now.length < START.length * .8 || now.length > START.length + 300)) refill = setTimeout(reset, 1000);
 };
 
 // The keys that on-screen keyboards lack, shown while the text box has the focus.
@@ -352,12 +391,30 @@ for (const [label, code] of [['✕'], ['Esc', 'Escape'], ['Tab', 'Tab'], [t('key
     modifiers.set(button, code);
   }
   button.onmousedown = e => e.preventDefault();  // the text box keeps the focus, so the keyboard stays open
+  let timer, repeated = false;
+  button.onpointerdown = () => {
+    clearTimeout(timer);  // of another finger
+    repeated = false;
+    if (code && !modifiers.has(button)) timer = setTimeout(function again() {
+      if (paused || !canType() || $('keys').hidden) return;
+      repeated = true;
+      tap(code);
+      timer = setTimeout(again, 60);
+    }, 450);
+  };
+  button.onpointerleave = () => clearTimeout(timer);
+  button.onpointerup = button.onpointercancel = () => {
+    clearTimeout(timer);
+    if (repeated) { letGo(); reset(); }
+  };
+  button.oncontextmenu = e => e.preventDefault();  // held down on purpose
   button.onclick = () => {
     if (!code) return typing.blur();
-    if (paused || !canType()) return;
+    if (paused || !canType() || repeated) return;
     if (modifiers.has(button)) return hold(button, !isHeld(button));
     tap(code);
     letGo();
+    reset();  // what was typed is no longer what is before the host's cursor
   };
   $('keys').append(button);
 }
@@ -391,6 +448,7 @@ function pen(e, t, extra) {
 
 pad.onpointerdown = e => {
   menu(false);
+  if (focused()) reset();  // the host's cursor may go elsewhere, so there is no text to correct later
   e.preventDefault();  // keeps the on-screen keyboard open
   if (ignored(e) || !shape) return;
   pad.setPointerCapture(e.pointerId);
@@ -498,8 +556,8 @@ function dropVideo() {
   pc?.close();
   pc = null;
   video.srcObject = null;
+  typing.blur();  // lays the picture out once more
   shape = null;
-  typing.blur();
   menu(false);
   document.body.classList.remove('live');
   tellApp(false);

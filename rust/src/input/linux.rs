@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_void};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 use unicode_normalization::UnicodeNormalization;
 
 const BUTTONS: [u16; 3] = [0x110, 0x112, 0x111]; // left, middle, right: browser button order
@@ -161,7 +164,7 @@ impl Device for UInput {
     fn text(&mut self, text: &str) {
         let table = self.table.get_or_insert_with(|| {
             let (layout, variant) = host_layout();
-            key_table(&layout, &variant).unwrap_or_default()
+            key_table(&layout, &variant, wayland_keymap()).unwrap_or_default()
         });
         for (code, modifiers) in keystrokes(table, text) {
             for &key in modifiers.iter().chain(&[code]) {
@@ -170,6 +173,7 @@ impl Device for UInput {
             for &key in [code].iter().chain(modifiers.iter().rev()) {
                 emit(&self.keyboard, &[(KEY, key, 0)]);
             }
+            std::thread::sleep(Duration::from_millis(1)); // the kernel holds 64 events: of a long text, the desktop would miss some
         }
     }
 
@@ -185,10 +189,74 @@ impl Device for UInput {
     }
 }
 
-/// Layout and variant of this desktop.
+/// The keymap that a Wayland desktop gives to every program, or None. This is its protocol, without its library.
+/// X11's answer is no help there: it is that of Xwayland, which often says "us" whatever the desktop uses.
+fn wayland_keymap() -> Option<CString> {
+    let place = std::env::var_os("WAYLAND_DISPLAY").filter(|place| !place.is_empty())?;
+    let mut desktop = UnixStream::connect(std::path::Path::new(&std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default()).join(place)).ok()?;
+    desktop.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    let request = |target: u32, what: u32, body: &[u32]| -> Vec<u8> {
+        let size = 8 + 4 * body.len() as u32;
+        [target, size << 16 | what].iter().chain(body).flat_map(|number| number.to_ne_bytes()).collect()
+    };
+    let number = |bytes: &[u8], at: usize| bytes.get(at..at + 4).map(|four| u32::from_ne_bytes(four.try_into().unwrap()));
+    let text = |bytes: &[u8]| [number(bytes, 0).unwrap(), number(bytes, 4).unwrap()];
+    // what is there? 2 lists it, 3 says that it is done
+    desktop.write_all(&[request(1, 1, &[2]), request(1, 0, &[3])].concat()).ok()?;
+    let (mut data, mut files, mut seat) = (Vec::new(), Vec::new(), None);
+    loop {
+        while data.len() < 8 || data.len() < number(&data, 4)? as usize >> 16 {
+            receive(&desktop, &mut data, &mut files)?;
+        }
+        let (target, what) = (number(&data, 0)?, number(&data, 4)?);
+        let body: Vec<u8> = data.drain(..(what as usize >> 16).max(8)).skip(8).collect();
+        match (target, what & 0xFFFF) {
+            (2, _) if body.get(8..16) == Some(b"wl_seat\0") => seat = seat.or(number(&body, 0)),
+            (3, _) => { // the seat becomes 4, its keyboard 5, and 6 says that it is done
+                let [wl_s, eat] = text(b"wl_seat\0");
+                let ask = [request(2, 0, &[seat?, 8, wl_s, eat, 1, 4]), request(4, 1, &[5]), request(1, 0, &[6])];
+                desktop.write_all(&ask.concat()).ok()?;
+            }
+            (5, 0) => {
+                let mut keymap = vec![0; number(&body, 4)?.min(1 << 20) as usize];
+                files.first()?.read_exact_at(&mut keymap, 0).ok()?;
+                return CString::new(keymap.split(|byte| *byte == 0).next()?).ok().filter(|keymap| !keymap.is_empty());
+            }
+            (6, _) | (1, 0) => return None, // no keyboard, or an error
+            _ => {}
+        }
+    }
+}
+
+/// Adds what comes next to `data`, and the files that come with it to `files`. None at the end.
+fn receive(from: &UnixStream, data: &mut Vec<u8>, files: &mut Vec<File>) -> Option<()> {
+    let (mut part, mut control) = ([0u8; 4096], [0u64; 8]);
+    let mut place = libc::iovec { iov_base: part.as_mut_ptr().cast(), iov_len: part.len() };
+    // SAFETY: the message only points to the three above, which outlive it and have the sizes it says. The files are new,
+    // and nobody else owns them.
+    unsafe {
+        let mut message: libc::msghdr = std::mem::zeroed();
+        (message.msg_iov, message.msg_iovlen) = (&mut place, 1);
+        (message.msg_control, message.msg_controllen) = (control.as_mut_ptr().cast(), size_of_val(&control) as _);
+        let length = libc::recvmsg(from.as_raw_fd(), &mut message, libc::MSG_CMSG_CLOEXEC);
+        if length <= 0 {
+            return None;
+        }
+        data.extend(&part[..length as usize]);
+        let head = libc::CMSG_FIRSTHDR(&message);
+        if !head.is_null() && (*head).cmsg_level == libc::SOL_SOCKET && (*head).cmsg_type == libc::SCM_RIGHTS {
+            let count = ((*head).cmsg_len as usize - libc::CMSG_LEN(0) as usize) / size_of::<c_int>();
+            files.extend((0..count).map(|i| File::from_raw_fd(libc::CMSG_DATA(head).cast::<c_int>().add(i).read_unaligned())));
+        }
+    }
+    Some(())
+}
+
+/// Layout and variant of this desktop, where wayland_keymap() finds nothing.
 fn host_layout() -> (String, String) {
     // shortcut: with several layouts the first is assumed active, query the desktop if that is wrong
-    let query = run(&["setxkbmap", "-query"], 3).unwrap_or_default();
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|place| !place.is_empty());
+    let query = if wayland { String::new() } else { run(&["setxkbmap", "-query"], 3).unwrap_or_default() };
     let ask = |name: &str, variable: &str, usual: &str| {
         let found = query.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':').map(|value| value.trim().to_string()));
         let all = found.or_else(|| std::env::var(variable).ok()).unwrap_or_else(|| usual.into());
@@ -206,9 +274,9 @@ struct Names {
     options: *const c_char,
 }
 
-/// Which key, with which modifiers, types each character in this layout. Dead keys go by their name.
+/// Which key, with which modifiers, types each character in this layout, or in this keymap. Dead keys go by their name.
 /// None without libxkbcommon, which every desktop has: loaded here, so that the server also runs without a desktop.
-fn key_table(layout: &str, variant: &str) -> Option<HashMap<String, Stroke>> {
+fn key_table(layout: &str, variant: &str, keymap: Option<CString>) -> Option<HashMap<String, Stroke>> {
     const MODIFIERS: [&[u16]; 4] = [&[], &[42], &[100], &[42, 100]]; // plain, Shift, AltGr, both
     let (layout, variant) = (CString::new(layout).ok()?, CString::new(variant).ok()?);
     let mut table = HashMap::new();
@@ -228,6 +296,7 @@ fn key_table(layout: &str, variant: &str) -> Option<HashMap<String, Stroke>> {
         }
         let context_new = function!(c"xkb_context_new", extern "C" fn(c_int) -> *mut c_void);
         let from_names = function!(c"xkb_keymap_new_from_names", extern "C" fn(*mut c_void, *const Names, c_int) -> *mut c_void);
+        let from_string = function!(c"xkb_keymap_new_from_string", extern "C" fn(*mut c_void, *const c_char, c_int, c_int) -> *mut c_void);
         let by_level = function!(c"xkb_keymap_key_get_syms_by_level",
                                  extern "C" fn(*mut c_void, u32, u32, u32, *mut *const u32) -> c_int);
         let to_utf32 = function!(c"xkb_keysym_to_utf32", extern "C" fn(u32) -> u32);
@@ -235,7 +304,11 @@ fn key_table(layout: &str, variant: &str) -> Option<HashMap<String, Stroke>> {
         let names = Names { rules: c"evdev".as_ptr(), model: c"pc105".as_ptr(), layout: layout.as_ptr(), variant: variant.as_ptr(),
                             options: std::ptr::null() };
         let context = context_new(0);
-        let keymap = if context.is_null() { context } else { from_names(context, &names, 0) };
+        if context.is_null() {
+            return None;
+        }
+        let given = keymap.map_or(std::ptr::null_mut(), |keymap| from_string(context, keymap.as_ptr(), 1, 0));
+        let keymap = if given.is_null() { from_names(context, &names, 0) } else { given };
         if keymap.is_null() {
             return None;
         }
@@ -269,14 +342,31 @@ fn keystrokes(table: &HashMap<String, Stroke>, text: &str) -> Vec<Stroke> {
             presses.push(stroke);
             continue;
         }
-        let parts: Vec<char> = character.nfd().collect();
+        let mut parts: Vec<char> = character.nfd().collect();
+        match character { // characters that layouts have only as a dead key: that and a space
+            '`' => parts = vec![' ', '\u{300}'],
+            '^' => parts = vec![' ', '\u{302}'],
+            '~' => parts = vec![' ', '\u{303}'],
+            _ => {}
+        }
         let dead = match parts[1..] {
             ['\u{300}'] => "dead_grave",
             ['\u{301}'] => "dead_acute",
             ['\u{302}'] => "dead_circumflex",
             ['\u{303}'] => "dead_tilde",
             ['\u{308}'] => "dead_diaeresis",
-            _ => continue,
+            _ => {
+                // what phones write by themselves, and what comes closest where the layout lacks it
+                presses.extend(keystrokes(table, match character {
+                    '\u{2018}' | '\u{2019}' => "'",
+                    '\u{201C}' | '\u{201D}' | '\u{201E}' => "\"",
+                    '\u{2013}' | '\u{2014}' => "-",
+                    '\u{2026}' => "...",
+                    '\u{A0}' | '\u{202F}' => " ",
+                    _ => "",
+                }));
+                continue;
+            }
         };
         if let (Some(&dead), Some(&base)) = (table.get(dead), table.get(&parts[0].to_string())) {
             presses.extend([dead, base]);
@@ -303,11 +393,21 @@ mod tests {
 
     #[test]
     fn types_with_the_layout_of_the_host() {
-        let Some(spanish) = key_table("es", "") else { return eprintln!("skipped: no libxkbcommon") };
+        let Some(spanish) = key_table("es", "", None) else { return eprintln!("skipped: no libxkbcommon") };
         assert_eq!(spanish["ñ"], (39, &[][..]));
         assert_eq!(spanish["@"], (3, &[100][..]));
         assert_eq!(keystrokes(&spanish, "á").len(), 2); // dead key, then a
         assert!(keystrokes(&spanish, "\u{1F600}").is_empty());
+        assert_eq!(keystrokes(&spanish, "^"), [spanish["dead_circumflex"], spanish[" "]]);
+        assert_eq!(keystrokes(&spanish, "–…"), keystrokes(&spanish, "-..."));
+    }
+
+    #[test]
+    fn asks_a_wayland_desktop() {
+        let Some(keymap) = wayland_keymap() else { return eprintln!("skipped: no Wayland desktop") };
+        let table = key_table("us", "", Some(keymap)).unwrap();
+        eprintln!("ñ: {:?}, z: {:?}", table.get("ñ"), table.get("z"));
+        assert!(table.contains_key("1") && table.contains_key(" "));
     }
 
     #[test]
