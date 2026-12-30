@@ -1,7 +1,7 @@
 ## Conectar un dispositivo
 1. En el ordenador, inicia Commander y pulsa **Compartir pantalla**.
 2. En el otro dispositivo, escanea el código de la aplicación anfitriona, o abre la dirección para invitados que muestra y escribe el PIN.
-3. Pulsa **Aceptar** en la aplicación anfitriona. Un dispositivo vinculado se conecta la próxima vez sin preguntar. **Permitir una vez** lo deja entrar hasta que se desconecte.
+3. Pulsa **Aceptar** en la ventana que aparece en el ordenador, o en la aplicación anfitriona. Un dispositivo vinculado se conecta la próxima vez sin preguntar. **Permitir una vez**, en la aplicación anfitriona, lo deja entrar hasta que se desconecte.
 
 ## Control táctil
 Con **Tacto** en **pantalla táctil** (en **Menú**), tus dedos actúan como una pantalla táctil del ordenador: hasta diez, así que funcionan el pellizco y los gestos del escritorio.
@@ -38,8 +38,42 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 ## La imagen va lenta o borrosa
 - Usa un cable USB o Wi-Fi de 5 GHz cerca del router.
 - Baja **Resolución** o **Fotogramas** en **Menú**, o sube **Calidad** si la red lo permite.
-- **como esta pantalla** en **Resolución** no envía más píxeles de los que el dispositivo puede mostrar.
-- **Fotogramas** llega a 120, hasta donde lo permitan el navegador y las dos pantallas. La aplicación anfitriona puede fijar los fotogramas y la calidad máximos de cada dispositivo.
+- **Resolución** es normalmente **como esta pantalla**: no envía más píxeles de los que el dispositivo puede mostrar.
+- **Fotogramas** va de 5 a 240. **Como esta pantalla** sigue al dispositivo. En la aplicación anfitriona, **Fotogramas**, en **Pantalla**, fija el máximo para todos, y cada dispositivo tiene además sus propios máximos de fotogramas y calidad. Si la imagen va a tirones, elige 60 o menos.
+
+## Comprimir en el chip gráfico
+En Linux con KDE, GNOME u otro escritorio Wayland, un chip Intel puede comprimir la imagen. Así el procesador trabaja mucho menos y la imagen es más nítida. El retardo queda más o menos igual.
+
+Hace falta un chip que pueda codificar VP8: procesadores Intel de la 6.ª a la 10.ª generación, más o menos. En Ubuntu 26.04, instala:
+`sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
+
+Vuelve a iniciar Commander. Si funciona, **Codificador**, en **Pantalla**, está en **Automático** y el chip se usa desde la próxima vez que compartas. Entonces no hay vista previa. Los codificadores de Commander solo usan VP8, que no tiene regalías. El controlador de Intel es gratuito, pero algunas de sus partes no son de código abierto. Si falta algo, comprime el navegador, como antes.
+
+## Usar tu propio codificador
+En los mismos escritorios Linux puedes elegir qué comprime la imagen en **Pantalla**, **Codificador**, y añadir codificadores propios. **Añadir el tuyo…** abre la carpeta `~/.commander/encoders`. Cada archivo que termina en `.json` describe un codificador de GStreamer:
+```
+{
+ "name": "VP9 (libvpx)",
+ "codec": "VP9",
+ "encoder": "vp9enc name=encoder deadline=1 cpu-used=9 row-mt=true lag-in-frames=0 end-usage=cbr keyframe-max-dist=1024",
+ "format": "I420",
+ "bitrate": "target-bitrate",
+ "unit": 1
+}
+```
+
+- `codec`: `VP8`, `VP9`, `AV1` o `H264`. AV1 necesita además `rtpav1pay` de GStreamer.
+- `encoder`: los elementos de GStreamer, como los recibe `gst-launch-1.0`. El que comprime necesita `name=encoder`. Ponlo con tasa constante y sin retardo, con el menor número posible de imágenes completas.
+- `format`: el tipo de imagen que acepta. Si falta, `NV12`.
+- `bitrate`: el ajuste que Commander cambia según la red. Si falta, `bitrate`. `unit` dice en cuántos bits por segundo cuenta. Si falta, 1000.
+- `max_mbps`: no pedirle nunca más que esto. `buffer`: un ajuste que debe contener un octavo de segundo de la tasa.
+- `graphics_memory`: `true` si acepta imágenes en memoria gráfica VA-API. `plain_format`: lo que se usa en lugar de `format` para imágenes que no están en memoria gráfica.
+
+Vuelve a la app del host: prueba enseguida los archivos nuevos y dice qué falla si uno no funciona. Puedes cambiar de codificador mientras compartes. Un dispositivo que no puede mostrar el formato recibe VP8. Un archivo con el mismo nombre que uno de Commander, como `intel-vp8.json`, lo sustituye.
+
+**VP8 (Commander, experimental)**, en la misma lista, es un codificador escrito para Commander y pensado para escritorios: lo que está quieto casi no cuesta nada, y lo que se desplaza o se arrastra sigue nítido con una tasa baja. Trabaja en el procesador, así que no necesita un chip especial, pero lo usa más que un chip Intel. Para películas y juegos, el chip es mejor opción. Automático nunca lo elige.
+
+Un archivo de codificador puede hacer todo lo que puede GStreamer, también leer y escribir tus archivos, así que usa solo los que sean de confianza. H.264 puede costar licencias. Commander no trae ningún codificador para él: te toca a ti comprobar si puedes usar el tuyo.
 
 ## Ampliar en vez de duplicar
 Pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor.

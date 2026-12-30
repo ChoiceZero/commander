@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <rect width="640" height="400" fill="#eef3e6"/>
+  <path d="M0 330C120 300 180 350 300 322S520 270 640 296V400H0z" fill="#d9e3c8"/>
+  <path d="M40 372C130 330 236 356 318 300S420 150 610 132" fill="none" stroke="#e6d3b0" stroke-width="26" stroke-linecap="round"/>
+  <g stroke="#7a5b3a" stroke-width="3">
+    <g fill="#b98f64"><rect x="44" y="40" width="150" height="74" rx="6"/><rect x="44" y="138" width="150" height="74" rx="6"/><rect x="222" y="40" width="150" height="74" rx="6"/></g>
+    <rect x="452" y="196" width="148" height="104" rx="6" fill="#cfe3f5" stroke="#5f86a8"/>
+    <path d="M526 196v104M452 248h148" stroke="#5f86a8" stroke-width="2"/>
+  </g>
+  <g fill="#d8442f"><circle cx="72" cy="64" r="10"/><circle cx="106" cy="64" r="10"/><circle cx="140" cy="64" r="10"/><circle cx="170" cy="64" r="8"/><circle cx="72" cy="92" r="9"/><circle cx="106" cy="92" r="10"/><circle cx="140" cy="92" r="9"/><circle cx="170" cy="92" r="9"/></g>
+  <g fill="#4f8f3a"><circle cx="76" cy="160" r="13"/><circle cx="118" cy="162" r="14"/><circle cx="162" cy="160" r="13"/><circle cx="96" cy="191" r="13"/><circle cx="140" cy="191" r="14"/></g>
+  <g stroke="#f08a24" stroke-width="7" stroke-linecap="round"><path d="M244 58v14M268 58v14M292 58v14M316 58v14M340 58v14M256 84v14M280 84v14M304 84v14M328 84v14M352 84v14"/></g>
+  <g fill="#3f7d4c"><circle cx="420" cy="78" r="34"/><circle cx="452" cy="58" r="30"/><circle cx="446" cy="96" r="28"/></g>
+  <g fill="#5a9a5f"><circle cx="560" cy="58" r="30"/><circle cx="584" cy="78" r="22"/></g>
+  <g font-family="Roboto,system-ui,sans-serif" font-size="15" font-weight="500" fill="#33402c">
+    <text x="44" y="32">Tomatoes</text><text x="44" y="232">Lettuce</text><text x="222" y="32">Carrots</text><text x="452" y="320">Greenhouse</text><text x="398" y="138">Apple</text><text x="540" y="116">Plum</text>
+  </g>
+  <path d="M214 236c60-26 116-10 118 26s-52 48-100 36-60-46-12-66" fill="none" stroke="#1b4ed8" stroke-width="5" stroke-linecap="round"/>
+  <text x="270" y="272" text-anchor="middle" font-family="Roboto,system-ui,sans-serif" font-size="17" font-weight="500" fill="#1b4ed8">Pond here?</text>
+</svg>

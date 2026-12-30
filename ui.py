@@ -1,6 +1,7 @@
 """The Android app's Material 3 look for the two Tk windows: themed ttk widgets, drawn here.
 Also what both windows share: the settings menu and the dialog for unexpected errors."""
 import base64
+import functools
 import pathlib
 import struct
 import subprocess
@@ -36,22 +37,22 @@ def positions(count):
     return ["Card"] if count == 1 else ["First", *["Middle"] * (count - 2), "Last"][:count]
 
 
+@functools.cache
 def _rounded(width, height, radius, fill, border=None, margin=0):
     """A smooth rounded rectangle as PNG data, transparent outside (plus `margin` px on the right).
     `radius` is one number, or (top, bottom)."""
     colour = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
     inner, outer = colour(fill), colour(border or fill)
+    @functools.cache  # the straight middle is the same pixel again and again
+    def pixel(dx, dy, r):
+        edge = (dx * dx + dy * dy) ** 0.5 - r if dx and dy else max(dx, dy) - r  # < 0 inside
+        mix = max(0.0, min(1.0, -edge - 0.5))  # 0 on the border line, 1 inside it
+        return bytes(round(o + (i - o) * mix) for i, o in zip(inner, outer)) + bytes([round(max(0.0, min(1.0, 0.5 - edge)) * 255)])
     rows = bytearray()
     for y in range(height):
-        rows.append(0)
         r = radius if isinstance(radius, int) else radius[y >= height / 2]
-        for x in range(width + margin):
-            dx = max(r - x - 0.5, x + 0.5 - (width - r), 0)
-            dy = max(r - y - 0.5, y + 0.5 - (height - r), 0)
-            edge = (dx * dx + dy * dy) ** 0.5 - r if dx and dy else max(dx, dy) - r  # < 0 inside
-            cover = max(0.0, min(1.0, 0.5 - edge)) if x < width else 0.0
-            mix = max(0.0, min(1.0, -edge - 0.5))  # 0 on the border line, 1 inside it
-            rows += bytes(round(o + (i - o) * mix) for i, o in zip(inner, outer)) + bytes([round(cover * 255)])
+        dy = max(r - y - 0.5, y + 0.5 - (height - r), 0)
+        rows += b"\0" + b"".join(pixel(max(r - x - 0.5, x + 0.5 - (width - r), 0), dy, r) for x in range(width)) + bytes(4 * margin)
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     return base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width + margin, height, 8, 6, 0, 0, 0))
                             + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b""))
@@ -97,6 +98,7 @@ def window(title):
     for name, (fill, hover, off, text) in {
             "TButton": (TONAL, TONAL_HOVER, CARD, ON_TONAL),
             "Primary.TButton": (PRIMARY, PRIMARY_HOVER, PRIMARY_OFF, "#ffffff"),
+            "Light.TButton": (LIGHT["TONAL"], LIGHT["TONAL_HOVER"], CARD, LIGHT["ON_TONAL"]),  # light in both themes
             "Text.TButton": (BG, CARD, BG, PRIMARY)}.items():
         button(name, BG, text, pill(fill), pill(off), pill(fill, FG), pill(hover), (48, 44), (23, 21),
                padding=(16, 0))

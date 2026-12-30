@@ -2,11 +2,16 @@
 """Self-check for pairing, connection controls, signalling and input: python3 test.py"""
 import ctypes
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import os
+import queue
+import random
 import re
 import shutil
+import signal
 import socket
 import ssl
 import struct
@@ -24,6 +29,7 @@ from pathlib import Path
 import bundle
 import cable
 import guest as guest_app
+import host as host_app
 import inputs
 import monitors
 import prefs
@@ -77,6 +83,14 @@ def call(path, data=None, key=None, headers=None):
         return error.code, None
 
 
+def refused_whole():
+    """An unencrypted guest is refused only once its request was read: otherwise closing resets the connection, and the answer can get lost."""
+    with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5) as plain:
+        plain.sendall(b"POST /join HTTP/1.1\r\nHost: 192.0.2.1\r\nContent-Length: 200000\r\n\r\n" + b'{"pin":"'.ljust(199_998) + b'"}')
+        with plain.makefile("rb") as answer:
+            assert answer.read().startswith(b"HTTP/1.1 403 ")
+
+
 def inject(*events, key=None, host=None, end=True):
     """Send events over the input socket, as the host app does. Returns the HTTP status."""
     port = srv.server_address[1]
@@ -99,6 +113,22 @@ def inject(*events, key=None, host=None, end=True):
         sock.sendall(b"\x88\x80" + bytes(4))  # close
         assert sock.recv(100) == b""  # the server has handled everything before it hangs up
     return status
+
+
+def exactly(sock, size):
+    data = b""
+    while len(data) < size and (part := sock.recv(size - len(data))):
+        data += part
+    return data
+
+
+def talk(sock, text):
+    """One message over the host page's socket to sender.py, and the next one from there."""
+    data = text.encode()
+    sock.sendall(b"\x81\xfe" + len(data).to_bytes(2, "big") + bytes(4) + data)
+    head = exactly(sock, 2)
+    size = head[1] if head[1] < 126 else int.from_bytes(exactly(sock, 2), "big")
+    return head[0], exactly(sock, size).decode()
 
 
 def devices():
@@ -129,6 +159,131 @@ click = {"t": "down", "b": 0, "x": 2, "y": -1}
 assert inject(click, key="") == 404
 assert inject(click, host="evil.example") == 404
 assert srv.backend.events == []
+
+# the host page and sender.py: messages of any size go both ways, nobody else gets in, and it ends with the page
+commander.SENDER = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print(line.strip()[::-1], flush=True)\nprint('bye')"]
+where = f"Host: localhost:{srv.server_address[1]}\r\nSec-WebSocket-Key: x\r\n\r\n".encode()
+for key, status in (("", b"404"), (srv.host_key, b"101")):
+    sock = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5)
+    sock.sendall(f"GET /sender?key={key} HTTP/1.1\r\n".encode() + where)
+    head = b""
+    while not head.endswith(b"\r\n\r\n"):
+        head += sock.recv(1)
+    assert head.split()[1] == status
+    if status == b"101":
+        assert talk(sock, "abc" * 50) == (0x81, "cba" * 50) and talk(sock, "x" * 127)[1] == "x" * 127
+        assert talk(sock, "short") == (0x81, "trohs")
+        sock.sendall(b"\x88\x80" + bytes(4))
+        assert exactly(sock, 7) == b"\x81\x03bye\x88\x00"
+    sock.close()
+try:
+    import sender
+except (ImportError, ValueError):
+    pass  # only for Linux, with GStreamer
+else:  # the added extension comes after the others, and the picture stays whole
+    packet = bytes([0x90]) + bytes(11) + b"\xbe\xde\0\1" + b"\x11\1\2\0" + b"picture"
+    assert sender.at_once(packet) == packet[:12] + b"\xbe\xde\0\2" + b"\x11\1\2\0" + b"\x22\0\0\0" + b"picture"
+    # encoder files: the user's replaces Commander's, and a bad one says why instead of stopping the others
+    sender.Gst.init(None)
+    said, sender.tell, mine = [], lambda **message: said.append(message["encoders"]), Path(tempfile.mkdtemp())
+    for name, text in (("processor-vp8", '{"codec": "VP8"'), ("empty", "[]"), ("other", '{"codec": "GIF"}'),
+                       ("unnamed", '{"codec": "VP8", "encoder": "identity"}')):
+        (mine / f"{name}.json").write_text(text)
+    sender.load([sender.SHIPPED, mine])
+    assert [(e["id"], e["own"]) for e in said[0]] == [
+        ("intel-vp8.json", False), ("processor-vp8.json", True), ("vp8-commander.json", False),
+        ("empty.json", True), ("other.json", True), ("unnamed.json", True)]
+    assert all(e["error"] for e in said[0][1:2] + said[0][3:])
+    assert bool(said[0][2]["error"]) != any(path.exists() for path in sender.OWN), said[0][2]["error"]
+    before = dict(sender.encoders)
+    (mine / "empty.json").unlink()
+    sender.load([sender.SHIPPED, mine])
+    assert len(said[1]) == 5 and all(before[name] is encoder for name, encoder in sender.encoders.items())  # not tested again
+    # guests that want the same picture share an encoder, except one with a much slower network
+    class Feed:
+        def __init__(self, media, _kind, wish):
+            self.wish, self.peers = wish, set()
+            media.feeds[wish] = self
+
+        def drop(self, peer):
+            self.peers.discard(peer)
+
+        pace = compress = whole = lambda self: None
+
+    real_feed, sender.Feed = sender.Feed, Feed
+    media, kind = types.SimpleNamespace(size=(1920, 1080), peers=set(), feeds={}), type("Kind", (), {"about": {"max_mbps": 50}})
+    first, second = both = [sender.Peer.__new__(sender.Peer) for _ in range(2)]
+    for number, one in enumerate(both, 1):
+        vars(one).update(number=number, media=media, kind=kind, rate=20000, alone=False, closed=False, feed=None, active=True)
+        media.peers.add(one)
+        one.tune(60, 20000, 1, True)
+    assert first.feed is second.feed and first.feed.peers == {first, second}
+    for rate, together in ((9000, False), (15000, False), (17000, True)):
+        second.rate = rate
+        second.separate()
+        first.separate()
+        assert (first.feed is second.feed) == together and not first.alone, rate
+    second.tune(60, 20000, 2, True)
+    assert second.feed.wish[1:3] == (960, 540) and first.feed.wish[1:3] == (1920, 1080)
+    sender.Feed = real_feed
+    # sharpening a still screen keeps to the rate that the guest asked for
+    feed, shown = sender.Feed.__new__(sender.Feed), []
+    vars(feed).update(media=types.SimpleNamespace(sample=1), fps=5, fresh=time.monotonic(), show=lambda *_: shown.append(1))
+    for ago, count in ((.1, 0), (.25, 1)):
+        feed.last = time.monotonic() - ago
+        assert feed.refine() and len(shown) == count
+    # whatever goes wrong at the start, the page gets an answer and nothing is left
+    real_media, sender.Media = sender.Media, lambda _number: 1 / 0
+    said, sender.tell = [], lambda **message: said.append(message)
+    sender.handle({"do": "share", "media": 1})
+    assert said.pop() == {"media": 1, "ended": "division by zero"} and not sender.medias
+    sender.Media, sender.medias[1] = real_media, types.SimpleNamespace(peers=set(), feeds={}, size=None)
+    sender.handle({"do": "offer", "media": 1, "peer": 2, "sound": False, "encoder": "gone"})
+    assert said.pop() == {"peer": 2, "state": "failed", "error": "'gone'"}
+    sender.encoders["bad"] = types.SimpleNamespace(about={"codec": "VP8"}, packets=lambda: "nothing-like-this")
+    if sender.Gst.ElementFactory.find("webrtcbin"):
+        sender.handle({"do": "offer", "media": 1, "peer": 2, "sound": False, "encoder": "bad"})
+        assert said[-1]["state"] == "failed" and said[-1]["error"] and not sender.peers
+for file in Path("encoders").glob("*.json"):  # what comes with Commander must be free of royalties
+    assert json.loads(file.read_text())["codec"] == "VP8", file
+
+# Commander's own encoder: a decoder that somebody else wrote shows exactly the pixels it thinks it sent
+library = Path("rust/target/release/libcommander_vp8.so")
+if library.exists() and shutil.which("ffmpeg"):
+    vp8, pointer, size = ctypes.CDLL(str(library.resolve())), ctypes.c_void_p, ctypes.c_size_t
+    vp8.vp8_new.restype, vp8.vp8_free.argtypes = pointer, [pointer]
+    vp8.vp8_encode.restype = ctypes.c_ssize_t
+    vp8.vp8_encode.argtypes = [pointer, ctypes.c_char_p, size, size, pointer, size, size, ctypes.c_uint32, ctypes.c_double, pointer, pointer]
+    vp8.vp8_picture.argtypes = [pointer] * 3
+    assert not vp8.vp8_new(0, 10, 1) and not vp8.vp8_new(16384, 10, 1)
+    width, height = 361, 203
+    chance = random.Random(1)
+    page = b"".join(chance.choice((bytes(4), b"\xff" * 4, chance.randbytes(4))) * chance.randint(1, 9) for _ in range(60_000))
+    stream, sent = b"", []
+    encoder = vp8.vp8_new(width, height, 3)
+    out, whole, q = pointer(), ctypes.c_int32(), ctypes.c_uint32()
+    # scrolls both ways, stands still, becomes something else, and one whole picture in between
+    for number, (x, y) in enumerate([(0, 0), (0, 3), (0, 40), (5, 40), (5, 40), (5, 40), (90, 9), (91, 8), (0, 300), (0, 300), (0, 300)] * 2):
+        picture = page[(y * width + x) * 4:][:width * height * 4]
+        if number % 3 == 2:
+            picture = picture[:9000] + bytes(3000) + picture[12000:]
+        whole.value = number == 13
+        length = vp8.vp8_encode(encoder, picture, len(picture), width * 4, None, 0, 0, 3000, number / 60, ctypes.byref(whole), ctypes.byref(out))
+        assert length > 0 and whole.value == (number in (0, 13))
+        stream += struct.pack("<IQ", length, number) + ctypes.string_at(out, length)
+        data = ctypes.string_at(out, vp8.vp8_picture(encoder, ctypes.byref(out), ctypes.byref(q)))
+        across, down = (width + 15) // 16 * 16, (height + 15) // 16 * 16
+        for begin, stride, w, h in ((0, across, width, height), (across * down, across // 2, (width + 1) // 2, (height + 1) // 2),
+                                    (across * down * 5 // 4, across // 2, (width + 1) // 2, (height + 1) // 2)):
+            sent.append(b"".join(data[begin + stride * line:][:w] for line in range(h)))
+    assert vp8.vp8_encode(encoder, picture, len(picture) - 1, width * 4, None, 0, 0, 3000, 1, ctypes.byref(whole), ctypes.byref(out)) == -1
+    vp8.vp8_free(encoder)
+    head = b"DKIF" + struct.pack("<HH4sHHIIII", 0, 32, b"VP80", width, height, 60, 1, len(sent) // 3, 0)
+    seen = subprocess.run(["ffmpeg", "-v", "error", "-c:v", "vp8", "-f", "ivf", "-i", "-", "-f", "rawvideo", "-fps_mode", "passthrough", "-"],
+                          input=head + stream, capture_output=True, check=True).stdout
+    assert seen == b"".join(sent), "guests see something else than the encoder thinks"
+elif os.environ.get("RUST") and sys.platform == "linux":
+    raise AssertionError("cannot check the encoder")
 
 assert call("/icon.svg")[1].startswith(b"<svg ")
 
@@ -328,6 +483,69 @@ assert call("/admin", {"action": "open", "on": True}, srv.host_key)[0] == 200
 assert call("/join", {"token": token})[0] == 200
 assert call("/admin", {"action": "arrange", "mode": "extend; rm"}, srv.host_key)[0] == 409
 
+# stopped from the host app: guests are gone and get nothing, the host app still does, and can start it again
+prefs.DATA = commander.DATA = Path(tempfile.mkdtemp())
+admin = lambda action, **more: call("/admin", {"action": action, **more}, srv.host_key)[0]
+state = lambda: call("/devices?since=-1", key=srv.host_key)[1]
+assert call("/admin", {"action": "stop"})[0] == 403 and srv.on
+removed = []
+srv.monitors.append(monitors.Undo(removed.append, 1))
+key, old = call("/join", {"token": token})[1]["key"], srv.pin
+assert event(key)["state"] == "connected"
+answer = []
+poll = threading.Thread(target=lambda: answer.append(call("/poll", key=key)))
+poll.start()
+time.sleep(0.2)
+assert admin("stop") == 200 and not state()["running"] and removed == [1] and not srv.monitors
+poll.join(2)
+assert answer == [(200, {})] and call("/poll", key=key)[0] == 403  # told at once, not after the long poll
+assert call("/join", {"token": token})[0] == call("/join", {"pin": srv.pin})[0] == 503
+assert admin("cable", on=True) == 200 and not srv.cable.off
+srv.finish_request(None, ("192.0.2.7", 1))  # would fail on None if it read anything
+assert admin("start") == 200 and state()["running"] and srv.pin != old and not srv.tls
+real_which, real_data, commander.DATA = commander.shutil.which, commander.DATA, Path(tempfile.mkdtemp())
+commander.shutil.which = lambda name: None  # so that no window opens
+assert admin("encoders") == 409 and (commander.DATA / "encoders").is_dir()
+commander.shutil.which, commander.DATA = real_which, real_data
+assert call("/join", {"token": token})[0] == 200  # still paired
+if shutil.which("openssl"):  # the switch counts from the next start
+    assert admin("encrypt", on=True) == 200 and state()["encrypt"] is True and not srv.tls
+    assert admin("stop") == admin("start") == 200 and srv.tls and srv.fingerprint and srv.cable.scheme == "https"
+    assert admin("encrypt", on=False) == admin("stop") == admin("start") == 200 and not srv.tls and srv.cable.scheme == "http"
+# asked twice at once, it starts once; and where --extend fails, it stays off and says so
+def slow_monitor(_size, number):
+    time.sleep(.2)
+    return monitors.Undo(removed.append, number) if number == 1 else None
+
+
+real_monitor, monitors.start = monitors.start, slow_monitor
+srv.extend = ["800x600"]
+assert admin("stop") == 200
+both = [threading.Thread(target=admin, args=("start",)) for _ in range(2)]
+[one.start() for one in both], [one.join() for one in both]
+assert srv.on and len(srv.monitors) == 1
+srv.extend, removed[:] = ["800x600", "800x600"], []
+assert admin("stop") == 200 and admin("start") == 409 and not srv.on and removed == [1, 1] and not srv.monitors
+srv.stopping = True  # nothing is added behind the back of the final clean-up
+assert not srv.add_monitor("800x600") and not srv.monitors
+srv.stopping = False
+monitors.start, srv.extend = real_monitor, []
+assert admin("start") == 200
+login, changed = commander.autostart, []
+commander.autostart = lambda *a: changed.append(a)
+srv.login = ["host.py"]
+assert admin("boot", on=True) == 200 and changed == [("commander-host", ["host.py"], True)] and state()["boot"] is True
+commander.autostart = login
+kept = []
+real = sys.stdout, sys.stderr
+sys.stdout, sys.stderr = io.StringIO(), None
+try:
+    commander.keep_output(kept)
+    print("hello")
+    assert "".join(kept) == sys.stdout.getvalue() == "hello\n"
+finally:
+    sys.stdout, sys.stderr = real
+
 # without encryption no key or text is accepted, the mouse still is
 typing = [{"t": "key", "code": "KeyA", "down": True}, {"t": "text", "text": "hi"}]
 assert inject(*typing) == 101 and srv.backend.events == [("lift",)]
@@ -337,8 +555,11 @@ assert call("/admin", {"action": "quit"}, srv.host_key)[0] == 200
 listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 listener.bind(("127.0.0.1", commander.DISCOVERY_PORT))
-threading.Thread(target=commander.answer_discovery, args=(1234, False, listener), daemon=True).start()
-assert "127.0.0.1:1234" in guest_app.discover(["127.0.0.1"], wait=0.5)
+threading.Thread(target=commander.answer_discovery, args=(srv, listener), daemon=True).start()
+assert f"127.0.0.1:{srv.server_address[1]}" in guest_app.discover(["127.0.0.1"], wait=0.5)
+with contextlib.suppress(OSError):  # it ends the wait even where it fails
+    listener.shutdown(socket.SHUT_RDWR)
+listener.close()
 
 # keyboard layouts: every key has a code, and text is typed with the host's layout
 assert inputs.KEYCODES["KeyA"] == 30 and inputs.KEYCODES["ArrowUp"] == 103
@@ -457,6 +678,7 @@ else:
     port = srv.server_address[1]
     assert srv.pairing_link("192.0.2.1") == f"https://192.0.2.1:{port}/#pin={srv.pin}&fp={tls[1]}"
     assert call("/join", {"pin": srv.pin}, headers={"Host": "192.0.2.1"})[0] == 403  # plain HTTP guest
+    refused_whole()
     with socket.create_connection(("127.0.0.1", port), timeout=5) as plain:
         plain.sendall(b"GET /?name=x HTTP/1.1\r\nHost: 192.0.2.1:8080\r\nConnection: close\r\n\r\n")
         assert b"Location: https://192.0.2.1:8080/?name=x" in plain.recv(500)
@@ -503,6 +725,26 @@ srv = start(Path(tempfile.mkdtemp()) / "devices.json")
 pages = call("/pages")[1].decode()
 assert "GNU GENERAL PUBLIC LICENSE" in pages and not re.search(r"__[A-Z]+__", pages)
 assert call("/common.js")[1].decode().startswith("const APP = {")
+srv.shutdown()
+
+# the control window hears of a device that asks at once, and when it no longer does
+folder = Path(tempfile.mkdtemp())
+srv = start(folder / "devices.json")
+heard, link = queue.Queue(), f"http://localhost:{srv.server_address[1]}/host?key={srv.host_key}"
+follower = threading.Thread(target=host_app.follow, args=(link, heard.put))
+follower.start()
+waiting = lambda: [d for d in heard.get(timeout=5)["devices"] if d["state"] == "pending"]
+assert waiting() == []
+call("/join", {"pin": srv.pin, "name": "Phone"})
+asking, = waiting()
+assert asking["name"] == "Phone"
+assert host_app.call(link, "/control", {"action": "accept", "id": asking["id"]}) == {}
+assert waiting() == [] and devices()[0]["state"] == "connected"
+with srv.changed:
+    srv.stopping = True
+    srv.bump()
+follower.join(5)
+assert not follower.is_alive() and heard.get(timeout=5) is None
 srv.shutdown()
 
 # the Android builds' strings
@@ -594,7 +836,7 @@ const assert = require('assert');
 const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
 const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
 for (const good of [file({ prefs: '{"fps":"120","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1', rotate: 12.5, wall: 2, fps: 30, mbps: 5 })),
-  file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
+  file({ prefs: '{"fps":"auto"}' }), file(device({ fps: 240 })), file({}, { auto: true, address: 'pc.local', lang: '' })]) assert.equal(typeof parseImport(good), 'object', good);
 for (const bad of ['', '[]', file({ prefs: '{"fps":"1e9"}' }), file({ prefs: '{"other":1}' }), file({ prefs: '[]' }), file({ lang: 'constructor' }),
   file(device({ width: 0 })), file(device({ left: '50' })), file(device({ rotate: 360 })), file(device({ wall: 5 })), file(device({ fps: 1 })), file(device({ constructor: 1 })), file({ token: 'x' }),
   file({}, { auto: 'yes' }), file({}, { lang: 'xx' }), file({}, { address: 'a'.repeat(301) })]) assert.equal(parseImport(bad), 'data.invalid', bad);"""], check=True)
@@ -610,15 +852,8 @@ assert release.plan(["0.0.1"], [], "nightly")["version"] == "0.0.2-nightly.1"
 assert release.plan(["0.0.1", "0.0.2-nightly.1"], [], "stable")["version"] == "0.0.2"
 
 # the relay that carries video through a USB cable
-passes = relay.Passes()
-with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as page, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other, \
-        socket.create_server(("127.0.0.1", 0)) as listener:
-    for sock in (page, other):
-        sock.bind(("127.0.0.1", 0))
-        sock.settimeout(0.5)
-    user, password = passes.add(f"a=candidate:1 1 udp 1 127.0.0.1 {page.getsockname()[1]} typ host\r\n")
-    phone = socket.create_connection(listener.getsockname(), timeout=5)
-    threading.Thread(target=relay.serve, args=(listener.accept()[0], passes, "127.0.0.1"), daemon=True).start()
+def check_relay(phone, page, other, user, password):
+    """`phone` is a connection to the relay. `page` is the socket that it may talk to, `other` one that it may not."""
     answers = phone.makefile("rb")
 
     def ask(kind, *more, key=hashlib.md5(f"{user}:commander:{password}".encode()).digest()):
@@ -627,16 +862,24 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as page, socket.socket(soc
         answers.read(16)
         return kind, relay.attributes(answers.read(size))[0]
 
-    address = lambda sock: relay.attribute(0x12, relay.packed(sock.getsockname()))
+    address = lambda sock: relay.attribute(0x12, relay.packed(sock))
     number = lambda n: relay.attribute(0x0C, struct.pack("!HH", n, 0))
     assert ask(relay.ALLOCATE, key=b"wrong")[0] == 0x113 and ask(relay.ALLOCATE, key=None)[0] == 0x113
+    assert ask(relay.BINDING)[0] == 0x101 and ask(relay.REFRESH)[0] == 0x114
     kind, found = ask(relay.ALLOCATE)
-    assert kind == 0x103
+    assert kind == 0x103 and ask(relay.ALLOCATE)[0] == 0x113
     entrance = relay.unpacked(found[0x16])
-    assert ask(relay.CHANNEL, number(0x4001), address(other))[0] == 0x119  # only to the host page
-    assert ask(relay.CHANNEL, number(0x4000), address(page))[0] == 0x109
+    page_address, other_address = ((entrance[0], sock.getsockname()[1]) for sock in (page, other))
+    assert ask(relay.CHANNEL, number(0x4001), address(other_address))[0] == 0x119  # only to the host page
+    assert ask(relay.PERMISSION)[0] == 0x108
+    page.sendto(b"hi", entrance)  # before it has a channel
+    kind, size = struct.unpack("!HH", answers.read(4))
+    answers.read(16)
+    found = relay.attributes(answers.read(size))[0]
+    assert kind == relay.DATA and found[0x13] == b"hi" and relay.unpacked(found[0x12]) == page_address
+    assert ask(relay.CHANNEL, number(0x4000), address(page_address))[0] == 0x109
     phone.sendall(b"\x40\x00\x00\x03abc\x00" + b"\x40\x01\x00\x03bad\x00")
-    phone.sendall(relay.message(relay.SEND, b"t" * 12, address(other), relay.attribute(0x13, b"bad")))
+    phone.sendall(relay.message(relay.SEND, b"t" * 12, address(other_address), relay.attribute(0x13, b"bad")))
     assert page.recv(99) == b"abc"
     other.sendto(b"bad", entrance)  # another program on this computer
     page.sendto(b"hello", entrance)
@@ -646,7 +889,26 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as page, socket.socket(soc
             raise AssertionError(sock.recv(99))
         except TimeoutError:
             pass
+    phone.sendall(relay.message(relay.SEND, b"t" * 12, address(page_address), relay.attribute(0x13, b"last")))
+    assert page.recv(99) == b"last"
     phone.close()
+
+
+def udp_pair(host):
+    pair = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2)]
+    for sock in pair:
+        sock.bind((host, 0))
+        sock.settimeout(0.5)
+    return pair
+
+
+passes = relay.Passes()
+page, other = udp_pair("127.0.0.1")
+with page, other, socket.create_server(("127.0.0.1", 0)) as listener:
+    user, password = passes.add(f"a=candidate:1 1 udp 1 127.0.0.1 {page.getsockname()[1]} typ host\r\n")
+    phone = socket.create_connection(listener.getsockname(), timeout=5)
+    threading.Thread(target=relay.serve, args=(listener.accept()[0], passes, "127.0.0.1"), daemon=True).start()
+    check_relay(phone, page, other, user, password)
 
 # the strings of the iPhone app: every one it uses exists, in the form Apple's tools read
 with tempfile.TemporaryDirectory() as folder:
@@ -701,25 +963,323 @@ if sys.platform == "linux":
     inputs.subprocess.run, inputs.open_input = real_run, real_open
     subprocess.run(["sh", "-n", "-c", asked[0][3]], check=True)
 
-# the control window's server: runs until its pipe closes
-with socket.socket() as free:
-    free.bind(("127.0.0.1", 0))
-    port = free.getsockname()[1]
-home = tempfile.mkdtemp()
-managed = subprocess.Popen([sys.executable, "-u", commander.__file__, "--managed", "--no-app", "--port", str(port)],
-                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                           env={**os.environ, "HOME": home, "USERPROFILE": home})
-link = next(line for line in managed.stdout if line.startswith("Host app URL")).split()[-1]
-key = link.split("key=")[1]
-waiting = []
-poll = threading.Thread(target=lambda: waiting.append(json.loads(urllib.request.urlopen(urllib.request.Request(
-    f"http://127.0.0.1:{port}/devices?since=0", headers={"X-Key": key}), timeout=15).read())))
-poll.start()
-time.sleep(0.5)
-managed.stdin.close()
-assert managed.wait(10) == 0
-poll.join(5)
-assert waiting[0]["stopping"] is True
-with socket.socket() as closed:
-    assert closed.connect_ex(("127.0.0.1", port)) != 0
+# the server from outside, as the control window runs it. Everything here holds for both of them, the one in Rust and the
+# one in Python, and they take over from each other: a device stays paired.
+home = Path(tempfile.mkdtemp())
+tools = home / "tools"
+tools.mkdir()
+if os.name != "nt":  # a phone on a cable, which writes down what it is told
+    (tools / "adb").write_text(f"""#!/bin/sh
+echo "$*" >> "{home}/adb.log"
+case "$*" in
+  devices) printf 'List of devices attached\\nA1\\tdevice\\nB2\\tunauthorized\\n' ;;
+  *"pm path dev.commander.guest") echo package:/x ;;
+esac
+""")
+    (tools / "adb").chmod(0o755)
+    (tools / "pactl").write_text("#!/bin/sh\necho 7\n")  # the sound server
+    (tools / "pactl").chmod(0o755)
+outside = {name: value for name, value in os.environ.items() if not name.startswith(("XDG_", "WAYLAND_", "COMMANDER_", "DISPLAY", "XAUTH", "DBUS_"))}
+outside.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home), PYTHONUNBUFFERED="1",
+               PATH=str(tools) + os.pathsep + os.environ["PATH"])
+
+
+def run_managed(*options):
+    """The process, with `srv` set for call() and the others."""
+    global srv
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    process = subprocess.Popen([sys.executable, commander.__file__, "--managed", "--no-app", "--port", str(port), *options],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", env=outside)
+    link = next(line for line in process.stdout if line.startswith("Host app URL")).split()[-1]
+    srv = types.SimpleNamespace(server_address=("127.0.0.1", port), host_key=link.split("key=")[1])
+    return process
+
+
+def close_managed(process):
+    """Ends with its pipe, cleanly, and tells the host app."""
+    waiting, version = [], state()["version"]
+    poll = threading.Thread(target=lambda: waiting.append(call(f"/devices?since={version}", key=srv.host_key)[1]))
+    poll.start()
+    time.sleep(0.3)
+    process.stdin.close()
+    assert process.wait(10) == 0
+    poll.join(5)
+    assert waiting[0]["stopping"] is True
+    with socket.socket() as closed:
+        assert closed.connect_ex(srv.server_address) != 0
+    process.stdout.close()
+
+
+def in_script(text, name):
+    """The value of a constant at the start of a script."""
+    return json.JSONDecoder().raw_decode(text, text.index(name + " = ") + len(name) + 3)[0]
+
+
+def pair_up(name):
+    key = call("/join", {"pin": state()["pin"], "name": name})[1]["key"]
+    assert event(key) == {"state": "pending"}
+    device_id = next(d["id"] for d in devices() if d["state"] == "pending")
+    assert control("accept", device_id) == 200
+    return key, device_id, event(key)["token"]
+
+
+def check_outside(kind, token):
+    """Returns the token of a paired device for the other server, and what must be the same for both."""
+    same = {}
+    process = run_managed(*(["--python"] if kind == "python" else []))
+    address, port = commander.lan_address(), srv.server_address[1]
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as page_:
+        assert ("Python" in page_.headers["Server"]) == (kind == "python"), page_.headers["Server"]
+        assert page_.read() == (commander.ROOT / "view.html").read_bytes()
+        assert page_.headers["Cache-Control"] == "no-store" and page_.headers["X-Frame-Options"] == "DENY"
+
+    # pages, and who gets them
+    script, pages = call("/common.js")[1].decode(), call("/pages")[1].decode()
+    same["script"] = in_script(script, "const APP"), in_script(script, "STRINGS"), script.partition("};\n")[2]
+    assert "GNU GENERAL PUBLIC LICENSE" in pages and not re.search(r"__[A-Z]+__", pages) and "</script>" in pages
+    same["pages"] = in_script(pages, "DOCS"), pages.count("<script"), pages.partition("<script")[0]
+    host = call(f"/host?key={srv.host_key}")[1].decode()
+    same["host"] = {**in_script(host, "config"), "key": "", "port": 0, "paired": None}
+    if shutil.which("node"):
+        for text in (pages, script + "\n".join(re.findall(r"<script>\n(.*?)</script>", host, re.S))):
+            text = "\n".join(re.findall(r"<script>\n(.*?)</script>", text, re.S)) or text
+            subprocess.run(["node", "--check", "-"], input=text, text=True, encoding="utf-8", check=True)
+    page = f"/host?key={srv.host_key}"
+    evil = {"Host": "evil.example"}
+    assert [call(p)[0] for p in ("/host", "/host?key=x", "/nothing", "/poll", "/devices", "/sender?key=x", "/../server.py")] \
+        == [404, 404, 404, 403, 404, 404, 404]
+    assert call(page, headers=evil)[0] == call("/devices?since=-1", key=srv.host_key, headers=evil)[0] == 404
+    assert call("/icon.png")[1].startswith(b"\x89PNG") and call("/icon.svg")[1].startswith(b"<svg ") and call("/theme.css")[0] == 200
+    drawn = call(f"/qr.svg?key={srv.host_key}&address={address}")
+    assert drawn == (200, qr.svg(f"http://{address}:{port}/#pin={state()['pin']}").encode())
+    assert call(f"/qr.svg?key={srv.host_key}&address=evil.example")[0] == call(f"/qr.svg?key=x&address={address}")[0] == 404
+    assert address in state()["addresses"]
+    same["virtual"] = state()["virtual"]
+
+    # requests that make no sense, and several over one connection
+    for body in (b"", b"{", b"[]", b'"x"', b"{}", b"x" * 300_000):
+        with socket.create_connection(srv.server_address, timeout=5) as raw:
+            raw.sendall(b"POST /join HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(body) + body[:1000])
+            assert raw.recv(99).startswith(b"HTTP/1.1 400"), body[:9]
+    with socket.create_connection(srv.server_address, timeout=5) as raw:
+        raw.sendall(b"GET /nothing HTTP/1.1\r\nHost: x\r\n\r\n" * 2 + b"GET /nothing HTTP/1.1\r\nConnection: close\r\n\r\n")
+        received = b""
+        while part := raw.recv(9999):
+            received += part
+        assert received.count(b"HTTP/1.1 404") == 3
+    click = {"t": "down", "b": 0, "x": 2, "y": -1}
+    assert inject(click, key="") == inject(click, host="evil.example") == 404
+    # nothing here moves the real pointer: what is not a proper event, and keys without encryption
+    assert inject({"t": "scroll"}, {"t": "key", "code": "KeyA", "down": True}, {"t": "text", "text": "hi"}, [], {"pad": "x" * 200}) == 101
+
+    # a device that the other server paired comes back
+    if token:
+        key = call("/join", {"token": token, "standby": True})[1]["key"]
+        assert devices()[0]["name"] == "Phone ñ" and devices()[0]["state"] == "disconnected" and event(key) == {"state": "disconnected"}
+        assert control("forget", devices()[0]["id"]) == 200 and event(key) == {"state": "forgotten"} and devices() == []
+        assert call("/join", {"token": token})[0] == 401
+
+    # a new one waits, is accepted, gets the offer and answers
+    key = call("/join", {"pin": state()["pin"], "name": " Phone ñ "})[1]["key"]
+    assert event(key) == {"state": "pending"} and guest("connect", key) == 409
+    [device] = devices()
+    assert device == {"id": device["id"], "name": "Phone ñ", "ip": device["ip"], "state": "pending", "epoch": 0, "answer": None,
+                      "paired": False, "once": False}
+    assert call("/control", {"action": "accept", "id": device["id"]}, key)[0] == 403
+    assert control("connect", device["id"]) == control("accept", "x") == 409 and control("accept", device["id"]) == 200
+    accepted = event(key)
+    token = accepted.pop("token")
+    assert accepted == {"state": "connected", "once": False}
+    saved = json.loads((home / ".commander" / "devices.json").read_text(encoding="utf-8"))
+    assert saved[device["id"]]["name"] == "Phone ñ" and saved[device["id"]]["token"] == hashlib.sha256(token.encode()).hexdigest()
+    if os.name != "nt":
+        assert (home / ".commander" / "devices.json").stat().st_mode & 0o077 == 0
+    sdp = ("v=0\r\na=candidate:1 1 udp 2113937151 1234-abcd.local 5000 typ host\r\n"
+           "a=candidate:2 1 udp 1 10.0.0.9 5001 typ host\r\n")
+    assert call("/offer", {"to": device["id"], "offer": "o1", "sdp": sdp}, srv.host_key)[0] == 200
+    assert event(key) == {"sdp": sdp.replace("1234-abcd.local", address), "offer": "o1"}
+    assert call("/answer", {"offer": "o1", "sdp": sdp}, key)[0] == 200
+    assert devices()[0]["answer"] == {"sdp": sdp.replace("1234-abcd.local", device["ip"]), "offer": "o1"}
+    assert call("/answer", {"offer": "o1", "sdp": sdp}, "x")[0] == 403 and call("/offer", {"to": "x"}, "x")[0] == 403
+    epoch = devices()[0]["epoch"]
+    assert control("disconnect", device["id"]) == 200 and event(key) == {"state": "disconnected"}
+    assert call("/offer", {"to": device["id"], "offer": "o2", "sdp": sdp}, srv.host_key)[0] == 200  # not delivered
+    assert guest("connect", key) == 200 and event(key) == {"state": "connected"} and devices()[0]["epoch"] > epoch
+    again = call("/join", {"token": token})[1]["key"]
+    assert call("/poll", key=key)[0] == 403 and len(devices()) == 1  # replaced by the newer session
+    assert guest("leave", again) == 200 and devices() == [{"id": device["id"], "name": "Phone ñ", "state": "offline", "paired": True}]
+
+    # rejected, cancelled, allowed once
+    key = call("/join", {"pin": state()["pin"]})[1]["key"]
+    asking = next(d for d in devices() if d["state"] == "pending")
+    assert asking["name"] == "Unnamed device" and control("reject", asking["id"]) == 200
+    assert [event(key), event(key)] == [{"state": "pending"}, {"state": "rejected"}] and len(devices()) == 1
+    assert guest("disconnect", call("/join", {"pin": state()["pin"]})[1]["key"]) == 200 and len(devices()) == 1
+    key = call("/join", {"pin": state()["pin"], "name": "x" * 99})[1]["key"]
+    asking = next(d for d in devices() if d["state"] == "pending")
+    assert asking["name"] == "x" * 40 and control("once", asking["id"]) == 200
+    event(key)
+    once = event(key)["token"]
+    assert next(d for d in devices() if d["id"] == asking["id"])["once"]
+    assert asking["id"] not in json.loads((home / ".commander" / "devices.json").read_text(encoding="utf-8"))
+    assert control("disconnect", asking["id"]) == 200 and event(key) == {"state": "forgotten"} and call("/join", {"token": once})[0] == 401
+
+    # wrong PINs lock this address out until there is a new PIN; closed to new connections
+    wrong = "000000" if state()["pin"] != "000000" else "111111"
+    assert [call("/join", {"pin": wrong})[0] for _ in range(5)] == [403] * 5 and call("/join", {"pin": state()["pin"]})[0] == 429
+    assert admin("newpin") == 200 and call("/admin", {"action": "newpin"})[0] == 403
+    assert re.fullmatch(r"\d{6}", state()["pin"]) and call("/join", {"pin": wrong})[0] == 403
+    assert admin("open", on=False) == 200 and state()["open"] is False
+    assert call("/join", {"pin": state()["pin"]})[0] == call("/join", {"token": token})[0] == 503 and admin("open", on=True) == 200
+
+    # what the host app asks of the system, as far as it opens nothing
+    assert [admin("monitor", size="1x1; rm"), admin("arrange", mode="extend; rm"), admin("nonsense"), admin("open")] == [409, 409, 400, 400]
+    assert admin("boot", on=True) == 200 and state()["boot"] is True
+    if sys.platform == "linux":
+        entry = home / ".config" / "autostart" / "commander-host.desktop"
+        same["login"] = entry.read_text(encoding="utf-8")
+        assert str(commander.ROOT / "host.py") in same["login"]
+        assert admin("boot", on=False) == 200 and not entry.exists() and state()["boot"] is False
+    assert admin("window") == 200
+    assert next(line for line in process.stdout if line.startswith(("Show", "Guest"))) and state()["running"]
+    same["output"] = [line.split("  ")[0] for line in state()["output"].splitlines()]
+
+    # discovery: another server on this computer may answer first
+    assert f"127.0.0.1:{port}" in guest_app.discover(["127.0.0.1"], wait=0.5) or same["output"][0].startswith("Discovery is off")
+
+    # a phone on a cable, and the relay for its video
+    if os.name != "nt":
+        (home / "adb.log").unlink(missing_ok=True)
+        assert admin("cable", on=True) == 200
+        deadline = time.monotonic() + 8
+        while state()["cable"] != "usb.on" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        told = (home / "adb.log").read_text()
+        phone_port = int(re.search(r"reverse tcp:(\d+) tcp:%d$" % port, told, re.M)[1])
+        same["adb"] = phone_port, re.sub(r":%d\b" % port, ":PORT", told).splitlines()[:6]
+        key = call("/join", {"token": token}, headers={"Host": f"127.0.0.1:{phone_port}"})[1]["key"]
+        assert event(key) == {"state": "connected"}
+        page_socket, other = udp_pair("")
+        with page_socket, other:
+            sdp = f"a=candidate:1 1 udp 1 1234.local {page_socket.getsockname()[1]} typ host\r\n"
+            call("/offer", {"to": devices()[0]["id"], "offer": "o", "sdp": sdp}, srv.host_key)
+            way = event(key)["relay"]
+            assert way["urls"] == f"turn:127.0.0.1:{phone_port}?transport=tcp"
+            check_relay(socket.create_connection(srv.server_address, timeout=5), page_socket, other, way["username"], way["credential"])
+        assert guest("leave", key) == 200 and admin("cable", on=False) == 200 and state()["cable"] == ""
+        with socket.create_connection(srv.server_address, timeout=5) as raw:  # nobody listens to this protocol now
+            raw.sendall(relay.message(relay.ALLOCATE, b"t" * 12))
+            with contextlib.suppress(ConnectionResetError):
+                assert raw.recv(9) == b""
+
+    # stopped and started from the host app, with and without encryption
+    key, old = call("/join", {"token": token})[1]["key"], state()["pin"]
+    event(key)
+    answer = []
+    poll = threading.Thread(target=lambda: answer.append(call("/poll", key=key)))
+    poll.start()
+    time.sleep(0.2)
+    if os.name != "nt":
+        assert admin("audio") == 200
+    assert admin("stop") == 200 and not state()["running"]
+    assert admin("audio") == admin("monitor", size="800x600") == 409  # nobody would remove them
+    poll.join(2)
+    assert answer == [(200, {})] and call("/join", {"token": token})[0] == 503  # told at once, not after the long poll
+    if shutil.which("openssl"):
+        assert admin("encrypt", on=True) == 200 and state()["encrypt"] is True
+        assert admin("start") == 200 and state()["running"] and state()["pin"] != old
+        mark = in_script(call(f"/host?key={srv.host_key}")[1].decode(), "config")["fingerprint"]
+        der = guest_app.certificate("127.0.0.1", port)
+        same["certificate"] = mark
+        assert hashlib.sha256(der).hexdigest().upper() == mark
+        assert os.name == "nt" or (home / ".commander" / "tls.key").stat().st_mode & 0o077 == 0
+        assert call("/join", {"token": token}, headers={"Host": "192.0.2.1"})[0] == 403  # plain HTTP guest
+        refused_whole()
+        with socket.create_connection(srv.server_address, timeout=5) as plain:
+            plain.sendall(b"GET /?name=x HTTP/1.1\r\nHost: 192.0.2.1:8080\r\nConnection: close\r\n\r\n")
+            assert b"Location: https://192.0.2.1:8080/?name=x\r\n" in plain.recv(500)
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+            context.minimum_version = context.maximum_version = version
+            wish = urllib.request.Request(f"https://127.0.0.1:{port}/join", json.dumps({"token": token}).encode())
+            with urllib.request.urlopen(wish, context=context, timeout=5) as answered:
+                key = json.load(answered)["key"]
+            with urllib.request.urlopen(f"https://127.0.0.1:{port}/pages", context=context, timeout=5) as answered:
+                assert answered.read().decode() == call("/pages")[1].decode()
+        assert event(key) == {"state": "connected"}
+        assert admin("encrypt", on=False) == admin("stop") == 200
+    assert admin("start") == 200 and state()["running"] and in_script(call(f"/host?key={srv.host_key}")[1].decode(), "config")["fingerprint"] == ""
+    (home / ".commander" / "host.json").unlink(missing_ok=True)
+    close_managed(process)
+    return token, same
+
+
+token, by_python = check_outside("python", None)
+native = commander.native()
+if native:
+    token, by_rust = check_outside("rust", token)
+    for name, value in by_python.items():
+        assert by_rust[name] == value, (name, value, by_rust[name])
+    check_outside("python", token)
+    if sys.platform != "win32":  # another way to end it, and the options that are wrong
+        process = run_managed()
+        process.terminate()
+        assert process.wait(10) == 0
+        process.stdin.close()
+    for wrong, code in ((["--close-delay", "3"], 2), (["--port", "x"], 2), (["--nothing"], 2)):
+        assert subprocess.run([native, *wrong], capture_output=True).returncode == code
+    with socket.create_server(("0.0.0.0", 0)) as taken:
+        result = subprocess.run([native, "--no-app", "--port", str(taken.getsockname()[1])], capture_output=True, text=True, env=outside)
+        assert result.returncode == 1 and "Cannot use port" in result.stderr
+    if sys.platform == "linux":  # the host page and sender.py: messages of any size, and it ends with the page
+        fake = Path(tempfile.mkdtemp())
+        for path in commander.ROOT.iterdir():
+            if path.name not in ("sender.py", ".git"):
+                (fake / path.name).symlink_to(path)
+        (fake / "sender.py").write_text("import os, sys\nprint(os.getpid(), flush=True)\n"
+                                       "for line in sys.stdin: print(line.strip()[::-1], flush=True)\nprint('bye')")
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        process = subprocess.Popen([native, "--managed", "--no-app", "--port", str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   text=True, env={**outside, "COMMANDER_ROOT": str(fake), "WAYLAND_DISPLAY": "none"})
+        key = next(line for line in process.stdout if line.startswith("Host app URL")).split("key=")[1].strip()
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(f"GET /sender?key={key} HTTP/1.1\r\nHost: localhost:{port}\r\nSec-WebSocket-Key: x\r\n\r\n".encode())
+            head = b""
+            while not head.endswith(b"\r\n\r\n"):
+                head += sock.recv(1)
+            assert head.split()[1] == b"101"
+            assert exactly(sock, exactly(sock, 2)[1]).isdigit()
+            assert talk(sock, "abc" * 50) == (0x81, "cba" * 50) and talk(sock, "short") == (0x81, "trohs")
+            assert talk(sock, "x" * 40_000)[1] == "x" * 40_000 and talk(sock, "x" * 127)[1] == "x" * 127
+            sock.sendall(b"\x88\x80" + bytes(4))
+            assert exactly(sock, 7) == b"\x81\x03bye\x88\x00"
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:  # it can be ended, which closes the socket
+            sock.sendall(f"GET /sender?key={key} HTTP/1.1\r\nHost: localhost:{port}\r\nSec-WebSocket-Key: x\r\n\r\n".encode())
+            while sock.recv(1) != b"\x81":
+                pass
+            os.kill(int(exactly(sock, sock.recv(1)[0])), signal.SIGTERM)
+            assert exactly(sock, 2) == b"\x88\x00"
+        process.stdin.close()
+        assert process.wait(10) == 0
+elif os.environ.get("RUST"):  # CI builds it first
+    raise AssertionError("the Rust server does not run")
+else:
+    print("skipped the Rust server: build it with cargo build --release in rust/")
+
+# where the Rust server is damaged or missing, the Python one starts
+with tempfile.TemporaryDirectory() as folder:
+    real_root, commander.ROOT = commander.ROOT, Path(folder)
+    assert commander.native() is None
+    broken = Path(folder, "commander-server.exe" if os.name == "nt" else "commander-server")
+    broken.write_text("#!/bin/sh\nexit 1\n")
+    broken.chmod(0o755)
+    assert commander.native() is None
+    broken.write_bytes(b"\0\1\2")
+    assert commander.native() is None
+    commander.ROOT = real_root
 print("ok")

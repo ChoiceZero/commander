@@ -1,0 +1,3 @@
+# The Windows program then needs no Visual C++ runtime. Cargo only reads this when it is started in rust/.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

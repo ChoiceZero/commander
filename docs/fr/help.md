@@ -1,7 +1,7 @@
 ## Connecter un appareil
 1. Sur l’ordinateur, démarrez Commander et cliquez sur **Partager un écran**.
 2. Sur l’autre appareil, scannez le code de l’application hôte, ou ouvrez l’adresse pour les invités qu’elle affiche et saisissez le PIN.
-3. Cliquez sur **Accepter** dans l’application hôte. Un appareil appairé se connecte ensuite sans demander. **Autoriser une fois** le laisse entrer jusqu’à sa déconnexion.
+3. Cliquez sur **Accepter** dans la fenêtre qui apparaît sur l’ordinateur, ou dans l’application hôte. Un appareil appairé se connecte ensuite sans demander. **Autoriser une fois**, dans l’application hôte, le laisse entrer jusqu’à sa déconnexion.
 
 ## Contrôle tactile
 Avec **Tactile** réglé sur **écran tactile** (dans **Menu**), vos doigts agissent comme un écran tactile sur l’ordinateur : jusqu’à dix, le pincement et les gestes du bureau fonctionnent donc.
@@ -38,8 +38,42 @@ Quand le clavier à l’écran est ouvert, une barre en haut propose Esc, Tab, C
 ## L’image est lente ou floue
 - Utilisez un câble USB ou le Wi-Fi 5 GHz près du routeur.
 - Réduisez **Résolution** ou **Images/s** dans **Menu**, ou augmentez **Qualité** si le réseau le permet.
-- **comme cet écran** sous **Résolution** n’envoie pas plus de pixels que l’appareil ne peut en afficher.
-- **Images/s** monte jusqu’à 120, selon ce que permettent le navigateur et les deux écrans. L’application hôte peut fixer un maximum d’images/s et de qualité pour chaque appareil.
+- **Résolution** est normalement **comme cet écran** : cela n’envoie pas plus de pixels que l’appareil ne peut en afficher.
+- **Images/s** va de 5 à 240. **Comme cet écran** suit l’appareil. Dans l’application hôte, **Images/s**, sous **Écran**, fixe le maximum pour tous, et chaque appareil a aussi ses propres maximums d’images/s et de qualité. Si l’image saccade, choisissez 60 ou moins.
+
+## Compresser avec la puce graphique
+Sous Linux avec KDE, GNOME ou un autre bureau Wayland, une puce Intel peut compresser l’image. Le processeur a alors bien moins de travail et l’image est plus nette. Le délai reste à peu près le même.
+
+Il faut une puce capable d’encoder en VP8 : processeurs Intel de la 6e à la 10e génération environ. Sous Ubuntu 26.04, installez :
+`sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
+
+Relancez Commander. Si tout fonctionne, **Encodeur**, sous **Écran**, est sur **Automatique** et la puce sert dès le prochain partage. Il n’y a alors pas d’aperçu. Les encodeurs de Commander ne produisent que du VP8, libre de redevances. Le pilote Intel est gratuit, mais certaines de ses parties ne sont pas open source. S’il manque quelque chose, le navigateur compresse comme avant.
+
+## Utiliser votre propre encodeur
+Sur les mêmes bureaux Linux, vous pouvez choisir ce qui compresse l’image sous **Écran**, **Encodeur**, et ajouter vos propres encodeurs. **Ajouter le vôtre…** ouvre le dossier `~/.commander/encoders`. Chaque fichier qui se termine par `.json` y décrit un encodeur de GStreamer :
+```
+{
+ "name": "VP9 (libvpx)",
+ "codec": "VP9",
+ "encoder": "vp9enc name=encoder deadline=1 cpu-used=9 row-mt=true lag-in-frames=0 end-usage=cbr keyframe-max-dist=1024",
+ "format": "I420",
+ "bitrate": "target-bitrate",
+ "unit": 1
+}
+```
+
+- `codec` : `VP8`, `VP9`, `AV1` ou `H264`. AV1 demande aussi `rtpav1pay` de GStreamer.
+- `encoder` : les éléments GStreamer, comme `gst-launch-1.0` les reçoit. Celui qui compresse a besoin de `name=encoder`. Réglez-le sur un débit constant et sans délai, avec aussi peu d’images complètes que possible.
+- `format` : le type d’image qu’il accepte. Sinon, `NV12`.
+- `bitrate` : le réglage que Commander adapte au réseau. Sinon, `bitrate`. `unit` indique en combien de bits par seconde il compte. Sinon, 1000.
+- `max_mbps` : ne jamais lui demander plus. `buffer` : un réglage qui doit contenir un huitième de seconde du débit.
+- `graphics_memory` : `true` s’il accepte des images en mémoire graphique VA-API. `plain_format` : ce qui remplace `format` pour les images qui ne sont pas en mémoire graphique.
+
+Revenez à l’app de l’hôte : elle essaie aussitôt les nouveaux fichiers et dit ce qui ne va pas si l’un d’eux échoue. Vous pouvez changer d’encodeur pendant le partage. Un appareil qui ne peut pas afficher le format reçoit du VP8. Un fichier du même nom qu’un de ceux de Commander, comme `intel-vp8.json`, le remplace.
+
+**VP8 (Commander, experimental)**, dans la même liste, est un encodeur écrit pour Commander et pensé pour les bureaux : ce qui ne bouge pas ne coûte presque rien, et ce qui défile ou qu’on déplace reste net avec un faible débit. Il travaille sur le processeur : il n’a donc pas besoin d’une puce particulière, mais il l’occupe plus qu’une puce Intel. Pour les films et les jeux, la puce est le meilleur choix. Automatique ne le choisit jamais.
+
+Un fichier d’encodeur peut faire tout ce que peut GStreamer, y compris lire et écrire vos fichiers : n’utilisez que ceux de confiance. H.264 peut coûter des licences. Commander n’apporte aucun encodeur pour ce format : à vous de vérifier si vous pouvez utiliser le vôtre.
 
 ## Étendre au lieu de dupliquer
 Cliquez sur **Ajouter un écran virtuel** dans l’application hôte, puis partagez cet écran.

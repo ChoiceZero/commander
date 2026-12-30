@@ -16,3 +16,6 @@ THIRD_PARTY.txt
 *.jks
 *.keystore
 *.p8
+
+# built by cargo
+rust/target/

@@ -5,37 +5,49 @@
 <title>Commander</title>
 <style>
 __STYLE__
-  main { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 3rem; overflow-wrap: anywhere; }
-  /* margins, not `gap`: old Android WebViews ignore it in flex boxes */
-  header { display: flex; align-items: center; }
-  header button { margin-left: auto; }
-  header img { width: 2.25rem; height: 2.25rem; margin-right: .75rem; }
-  nav { display: flex; flex-wrap: wrap; margin: 1rem 0; }
-  nav a { margin: 0 .25rem .25rem 0; padding: .45rem 1rem; border-radius: 1.25rem; background: var(--card); text-decoration: none; color: var(--fg); }
-  nav a[aria-current] { background: var(--primary); color: #fff; }
+  /* margins, not `gap`, where it matters: old Android WebViews ignore it in flex boxes */
+  main { overflow-wrap: anywhere; }
+  .brand img { width: 2.25rem; height: 2.25rem; margin-right: .75rem; }
   .card { margin: .75rem 0; }
-  .card > * { padding: .75rem 1rem; margin: 0; }
-  .card > .field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; min-height: 4rem; }
-  .card > * + * { margin-top: 2px; }
   .row { gap: 0; }
   .row > button { margin: 0 .5rem .5rem 0; }
-  .links { display: flex; flex-wrap: wrap; }
-  .links a { margin: 0 1.25rem .5rem 0; }
+  small { display: block; }
+  article > small { margin: .75rem 1rem; }
   pre { white-space: pre-wrap; font-size: .75rem; line-height: 1.4; }
-  article h2 { font-size: 1rem; color: var(--fg); margin-top: 1.5rem; }
-  article h3 { font-size: .9rem; }
+  .prose h2 { font-size: 1.125rem; color: var(--fg); margin: 2rem 0 .5rem; }
+  .prose > :first-child { margin-top: 0; }
+  .prose h3 { font-size: 1.125rem; font-weight: 500; margin: 1.75rem 0 .5rem; }
+  .prose li { margin-bottom: .35rem; }
   input[type=file] { display: none; }
+  .steps { list-style: none; margin: .75rem 0; padding: 0; counter-reset: step; }
+  .steps li { display: flex; align-items: center; min-height: 3.5rem; counter-increment: step; }
+  .steps li::before { content: counter(step); flex: none; width: 1.75rem; line-height: 1.75rem; margin-right: 1rem; border-radius: 50%;
+                      background: var(--tonal); color: var(--on-tonal); text-align: center; font-weight: 500; }
+  /* The first run is one screen, like the one that asks for the PIN: a large mark over a large title, and one way on. */
+  .first { display: block; }
+  .first > aside, .first header { display: none; }
+  .first > main { display: flex; flex-direction: column; justify-content: center; min-height: 100vh; max-width: 29rem; padding-top: 2rem; }
+  .first img { display: block; width: 4rem; height: 4rem; margin-bottom: 1rem; }
+  .first h1 { font-size: 2.25rem; line-height: 1.2; }
+  .lead { font-size: 1rem; margin: .5rem 0 1rem; }
+  .first input:not([type=checkbox]) { flex: 1; width: 0; min-width: 9rem; max-width: 14rem; }
+  .go { width: 100%; height: 3.5rem; margin-top: .75rem; border-radius: 1.75rem; }
 </style>
 <script>
 __SCRIPT__
 </script>
-<main>
-  <header><img src="__ICON__" alt=""><h1>Commander</h1><button id="back" data-i18n="page.back"></button></header>
+<body class="app">
+<aside>
+  <div class="brand"><img src="__ICON__" alt=""><h1>Commander</h1></div>
   <nav></nav>
+  <div class="foot"><button id="back" class="ghost" data-i18n="page.back"></button></div>
+</aside>
+<main>
+  <header><h2 id="title"></h2></header>
   <article id="page"></article>
 </main>
 <script>
-const DOCS = __DOCS__, LICENSE = __LICENSE__, NOTICES = __NOTICES__, ICON = document.querySelector('header img').src;
+const DOCS = __DOCS__, LICENSE = __LICENSE__, NOTICES = __NOTICES__, ICON = document.querySelector('.brand img').src;
 // The Android apps offer this bridge to this page only; it is never given to a host's pages.
 const native = window.Native;
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -49,6 +61,8 @@ function el(tag, properties = {}, ...children) {
   return node;
 }
 const link = (text, href) => el('a', { textContent: text, href, ...(href[0] === '#' ? {} : { target: '_blank', rel: 'noopener' }) });
+// A row of a card that is a link or a button itself.
+const item = (text, href) => Object.assign(link(text, href), { className: 'item' });
 const button = (key, onclick, className = '') => el('button', { textContent: t(key), onclick, className });
 const card = (...rows) => el('div', { className: 'card' }, ...rows);
 const field = (label, control) => el('label', { className: 'field' }, el('span', { textContent: label }), control);
@@ -79,7 +93,7 @@ function markdown(text) {
     else if (line.trim()) html += `<p>${inline(line)}</p>`;
   }
   close();
-  return el('div', { innerHTML: html });
+  return el('div', { className: 'prose', innerHTML: html });
 }
 const doc = name => markdown((DOCS[LANG] || DOCS.en)[name]);
 
@@ -105,12 +119,12 @@ const flag = oneOf(true, false), themes = oneOf('', 'light', 'dark'), languages 
 // What each saved setting may hold: a file from elsewhere must not put anything else into the pages that use them.
 const APP_KEYS = { auto: flag, background: flag, address: v => typeof v === 'string' && v.length <= 300, theme: themes,
                    lang: oneOf('', ...languages) };
-const PREFS = { touch: oneOf('screen', 'direct', 'trackpad'), fps: oneOf('120', '90', '60', '45', '30', '20', '15', '10', '5'), mbps: oneOf('40', '20', '8', '3'),
+const PREFS = { touch: oneOf('screen', 'direct', 'trackpad'), fps: oneOf('auto', '240', '165', '144', '120', '90', '75', '60', '50', '45', '30', '24', '20', '15', '10', '5'), mbps: oneOf('40', '20', '8', '3'),
                 scale: oneOf('1', '0.75', '0.5', 'fit'), codec: oneOf('', 'H264', 'VP8', 'VP9', 'AV1', 'H265'), pointer: flag,
                 mouse: oneOf('mouse', 'touch'), pen: oneOf(true, false, 'pen', 'mouse', 'off'), keys: flag, turn: flag, awake: flag,
                 exit: oneOf('Alt+Shift', 'Control+Shift', 'Control+Alt', 'off'), muted: flag };
 const DEVICE = { screen: v => typeof v === 'string' && /^\d{0,2}$/.test(v), control: flag, pointer: flag, keyboard: flag,
-                 fps: between(5, 120), mbps: between(1, 100), wall: oneOf(1, 2, 3, 4), left: between(0, 99), top: between(0, 99), width: between(1, 100), height: between(1, 100),
+                 fps: between(5, 240), mbps: between(1, 100), wall: oneOf(1, 2, 3, 4), left: between(0, 99), top: between(0, 99), width: between(1, 100), height: between(1, 100),
                  rotate: between(0, 359), flip: flag, brightness: between(-50, 50), contrast: between(-50, 50) };
 function collect() {
   const settings = {};
@@ -177,7 +191,7 @@ async function clearData() {
 
 // ---- update check ----
 function updateBox() {
-  const result = el('p', { role: 'status' });
+  const result = el('small', { role: 'status', className: 'muted' });
   const check = async () => {
     if (!rank(APP.version)) return void (result.textContent = t('update.dev'));
     try {
@@ -188,7 +202,7 @@ function updateBox() {
       result.textContent = t('update.failed');
     }
   };
-  return el('div', {}, button('update.check', check), result);
+  return [result, button('update.check', check)];
 }
 
 const PAGES = {
@@ -196,20 +210,21 @@ const PAGES = {
     const copy = button('about.copy', async () => {
       await navigator.clipboard?.writeText(APP.version).then(() => { copy.textContent = t('about.copied'); }, () => {});
     });
+    const [result, check] = updateBox();
     return [
-      el('p', { textContent: t('about.description') }),
-      card(el('div', { className: 'field' }, el('span', { textContent: `${t('about.version')} ${APP.version}` }), copy),
-           el('div', { className: 'field' }, updateBox())),
+      el('p', { className: 'lead', textContent: t('about.description') }),
+      card(el('div', { className: 'field' }, el('div', { className: 'text' }, `${t('about.version')} ${APP.version}`, result),
+        el('div', {}, copy, ' ', check))),
       el('h2', { textContent: t('about.developers') }),
-      card(...APP.developers.map(d => el('p', { className: 'field' }, link(d.name, d.url)))),
+      card(...APP.developers.map(d => item(d.name, d.url))),
       el('h2', { textContent: t('about.support') }),
-      card(el('p', { className: 'field links' }, ...APP.support.map(s => link(s.name, s.url)))),
-      el('p', { className: 'links' }, link(t('about.source'), APP.repository), link(t('report'), bugLink()),
-         link(t('nav.changelog'), '#changelog'), link(t('nav.licenses'), '#licenses'), link(t('nav.privacy'), '#privacy')),
+      card(...APP.support.map(s => item(s.name, s.url))),
+      el('h2', { textContent: APP.name }),
+      card(item(t('about.source'), APP.repository), item(t('report'), bugLink())),
       el('p', { className: 'muted', textContent: t('about.license') }),
     ];
   },
-  help: () => [doc('help'), el('p', {}, link(t('report'), bugLink()))],
+  help: () => [doc('help'), card(item(t('report'), bugLink()))],
   tutorials: () => [doc('tutorials')],
   privacy: () => [doc('privacy')],
   setup() {
@@ -217,12 +232,17 @@ const PAGES = {
       localStorage.setItem('setup', 'done');
       leave();
     };
-    const name = el('input', { maxLength: 40, value: pref('name'), oninput: () => localStorage.setItem('name', name.value) });
+    const first = !pref('setup'), kind = native && !state().camera ? 'appTyped' : role;
+    const [lead, ...steps] = t('setup.' + kind).split('\n');
+    const name = el('input', { maxLength: 40, value: pref('name') || deviceName(), oninput: () => localStorage.setItem('name', name.value) });
     return [
-      el('h2', { textContent: t('setup.title') }),
-      el('p', { textContent: t(native && !state().camera ? 'setup.appTyped' : 'setup.' + role) }),
+      first && el('img', { src: ICON, alt: '' }),
+      first && el('h1', { textContent: t('setup.title') }),
+      el('p', { className: 'lead muted', textContent: lead }),
+      el('ol', { className: 'steps segments' }, ...steps.map(step => el('li', { textContent: step }))),
       card(languageField(), themeField(), ...(role === 'guest' ? [field(t('guest.name'), name)] : [])),
-      el('div', { className: 'row' }, button('setup.done', finish, 'primary'), button('setup.skip', finish, 'ghost')),
+      native && el('small', { className: 'muted', textContent: t(`setup.${kind}Note`) }),
+      first && button('setup.done', finish, 'primary go'),
     ];
   },
   settings() {
@@ -235,12 +255,11 @@ const PAGES = {
     return [
       card(languageField(), themeField(), role === 'host' ? field(t('update.daily'), daily) : null),
       permissions.length ? el('h2', { textContent: t('perm.title') }) : null,
-      permissions.length ? card(...permissions, el('p', { className: 'field' }, button('perm.open', () => native.settings()))) : null,
+      permissions.length ? card(...permissions, button('perm.open', () => native.settings(), 'item')) : null,
       el('h2', { textContent: t('data.title') }),
-      el('p', { className: 'muted', textContent: t('data.note') }),
-      el('div', { className: 'row' }, button('data.export', download),
-        button('data.import', () => native ? native.load() : file.click()),
-        button('data.clear', () => clearData().catch(crashed), 'ghost danger'), file),
+      card(button('data.export', download, 'item'), button('data.import', () => native ? native.load() : file.click(), 'item'),
+        button('data.clear', () => clearData().catch(crashed), 'item danger')),
+      el('small', { className: 'muted', textContent: t('data.note') }), file,
       el('div', { id: 'asked' }),
     ];
   },
@@ -255,7 +274,7 @@ const PAGES = {
       console.error(error);
       show(cachedReleases(), true);
     });
-    return [list, el('p', {}, link(t('changelog.web'), APP.repository + '/releases'))];
+    return [list, card(item(t('changelog.web'), APP.repository + '/releases'))];
   },
   licenses: () => [
     el('h2', { textContent: t('licenses.own') }),
@@ -268,7 +287,14 @@ const PAGES = {
 
 function show() {
   const section = SECTIONS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'about';
-  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + section);
+  document.body.classList.toggle('first', section === 'setup' && !pref('setup'));
+  document.getElementById('title').textContent = t('nav.' + section);
+  for (const a of document.querySelectorAll('nav a')) {
+    a.removeAttribute('aria-current');
+    if (a.hash !== '#' + section) continue;
+    a.setAttribute('aria-current', 'page');
+    a.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
   page.replaceChildren(...PAGES[section]().filter(Boolean));
   scrollTo(0, 0);
 }

@@ -1,7 +1,7 @@
 ## Connectar un dispositiu
 1. A l’ordinador, inicia Commander i prem **Comparteix la pantalla**.
 2. A l’altre dispositiu, escaneja el codi de l’aplicació amfitriona, o obre l’adreça per a convidats que mostra i escriu el PIN.
-3. Prem **Accepta** a l’aplicació amfitriona. Un dispositiu emparellat es connecta la pròxima vegada sense preguntar. **Permet un cop** el deixa entrar fins que es desconnecti.
+3. Prem **Accepta** a la finestra que apareix a l’ordinador, o a l’aplicació amfitriona. Un dispositiu emparellat es connecta la pròxima vegada sense preguntar. **Permet un cop**, a l’aplicació amfitriona, el deixa entrar fins que es desconnecti.
 
 ## Control tàctil
 Amb **Toc** en **pantalla tàctil** (al **Menú**), els dits actuen com una pantalla tàctil de l’ordinador: fins a deu, de manera que funcionen el pessic i els gestos de l’escriptori.
@@ -38,8 +38,42 @@ Amb el teclat en pantalla obert, una barra a la part superior té Esc, Tab, Ctrl
 ## La imatge va lenta o borrosa
 - Fes servir un cable USB o Wi-Fi de 5 GHz a prop de l’encaminador.
 - Abaixa **Resolució** o **Fotogrames** al **Menú**, o puja **Qualitat** si la xarxa ho permet.
-- **com aquesta pantalla** a **Resolució** no envia més píxels dels que el dispositiu pot mostrar.
-- **Fotogrames** arriba a 120, fins on ho permetin el navegador i les dues pantalles. L’aplicació amfitriona pot fixar els fotogrames i la qualitat màxims de cada dispositiu.
+- **Resolució** és normalment **com aquesta pantalla**: no envia més píxels dels que el dispositiu pot mostrar.
+- **Fotogrames** va de 5 a 240. **Com aquesta pantalla** segueix el dispositiu. A l’aplicació amfitriona, **Fotogrames**, a **Pantalla**, fixa el màxim per a tots, i cada dispositiu té a més els seus propis màxims de fotogrames i qualitat. Si la imatge va a batzegades, tria 60 o menys.
+
+## Comprimir al xip gràfic
+A Linux amb KDE, GNOME o un altre escriptori Wayland, un xip Intel pot comprimir la imatge. Així el processador treballa molt menys i la imatge és més nítida. El retard queda més o menys igual.
+
+Cal un xip que pugui codificar VP8: processadors Intel de la 6a a la 10a generació, més o menys. A Ubuntu 26.04, instal·la:
+`sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
+
+Torna a iniciar Commander. Si funciona, **Codificador**, a **Pantalla**, està en **Automàtic** i el xip s’usa des de la propera vegada que comparteixis. Aleshores no hi ha previsualització. Els codificadors de Commander només usen VP8, que no té drets a pagar. El controlador d’Intel és gratuït, però algunes parts no són de codi obert. Si falta alguna cosa, comprimeix el navegador, com abans.
+
+## Fer servir el teu codificador
+Als mateixos escriptoris Linux pots triar què comprimeix la imatge a **Pantalla**, **Codificador**, i afegir-hi codificadors propis. **Afegeix el teu…** obre la carpeta `~/.commander/encoders`. Cada fitxer que acaba en `.json` descriu un codificador de GStreamer:
+```
+{
+ "name": "VP9 (libvpx)",
+ "codec": "VP9",
+ "encoder": "vp9enc name=encoder deadline=1 cpu-used=9 row-mt=true lag-in-frames=0 end-usage=cbr keyframe-max-dist=1024",
+ "format": "I420",
+ "bitrate": "target-bitrate",
+ "unit": 1
+}
+```
+
+- `codec`: `VP8`, `VP9`, `AV1` o `H264`. AV1 necessita a més `rtpav1pay` de GStreamer.
+- `encoder`: els elements de GStreamer, tal com els rep `gst-launch-1.0`. El que comprimeix necessita `name=encoder`. Posa’l amb taxa constant i sense retard, amb tan poques imatges completes com es pugui.
+- `format`: el tipus d’imatge que accepta. Si falta, `NV12`.
+- `bitrate`: l’ajust que Commander canvia segons la xarxa. Si falta, `bitrate`. `unit` diu en quants bits per segon compta. Si falta, 1000.
+- `max_mbps`: no demanar-li mai més que això. `buffer`: un ajust que ha de contenir un vuitè de segon de la taxa.
+- `graphics_memory`: `true` si accepta imatges en memòria gràfica VA-API. `plain_format`: el que s’usa en lloc de `format` per a imatges que no són a la memòria gràfica.
+
+Torna a l’app de l’amfitrió: prova de seguida els fitxers nous i diu què falla si un no funciona. Pots canviar de codificador mentre comparteixes. Un dispositiu que no pot mostrar el format rep VP8. Un fitxer amb el mateix nom que un de Commander, com ara `intel-vp8.json`, el substitueix.
+
+**VP8 (Commander, experimental)**, a la mateixa llista, és un codificador escrit per a Commander i pensat per a escriptoris: el que està quiet gairebé no costa res, i el que es desplaça o s’arrossega continua nítid amb una taxa baixa. Treballa al processador, així que no necessita cap xip especial, però l’usa més que un xip Intel. Per a pel·lícules i jocs, el xip és millor opció. Automàtic no el tria mai.
+
+Un fitxer de codificador pot fer tot el que pot GStreamer, també llegir i escriure els teus fitxers, així que fes servir només els de confiança. H.264 pot costar llicències. Commander no porta cap codificador per a aquest format: et toca a tu comprovar si pots usar el teu.
 
 ## Ampliar en lloc de duplicar
 Prem **Afegeix un monitor virtual** a l’aplicació amfitriona i comparteix aquell monitor.

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Commander: use any device with a browser as a second screen. Standard library only."""
+"""Commander: use any device with a browser as a second screen. Standard library only.
+
+This starts the server written in Rust (rust/) in its place. Where that is missing or does not run, or with --python,
+this file is the server. Both do the same: a change to one belongs in the other, and test.py runs the same checks on both."""
 import argparse
 import base64
+import collections
 import hashlib
 import json
 import os
@@ -34,6 +38,8 @@ DATA = Path.home() / ".commander"
 MAX_BODY = 256 * 1024
 CLOSE_DELAY = 35  # seconds a silent guest is kept; guests poll at least every 20
 DISCOVERY_PORT = 47811
+# Films and compresses the screen in place of the browser. Only the Wayland desktops have a dialog to pick a screen.
+SENDER = ["/usr/bin/python3", str(ROOT / "sender.py")] if os.environ.get("WAYLAND_DISPLAY") and sys.platform == "linux" else []
 MDNS = re.compile(r"(a=candidate:\S+ \d+ \S+ \d+ )[\w-]+\.local\b")
 
 
@@ -80,22 +86,21 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, address, backend, input_status, lan_ip, store, tls=None, close_delay=CLOSE_DELAY):
         super().__init__(address, Handler)
-        self.tls, self.fingerprint = tls or (None, "")
         self.close_delay = close_delay
         self.monitors, self.audio_module = [], None
         self.backend, self.input_status, self.lan_ip = backend, input_status, lan_ip
-        # A phone keeps its pairing per address, so each computer gets a port of its own on the phone.
-        phone_port = 20000 + zlib.crc32((self.fingerprint or socket.gethostname()).encode()) % 40000
-        self.cable = cable.Cable(self.server_address[1], phone_port, "https" if tls else "http", self.cable_changed)
         self.passes = relay.Passes()
         self.new_pin()
         self.host_key = secrets.token_urlsafe(24)
         self.changed = threading.Condition()  # guards everything below
         self.stopping = False
-        self.local_name = None
-        # Only with encryption: elsewhere another computer may use this name, and the certificate gives it away.
-        if tls:
-            threading.Thread(target=self.find_name, daemon=True).start()
+        self.on = True  # False: stopped from the host app, which is then the only one that gets an answer
+        self.extend = []  # sizes of the virtual monitors to have from the start
+        self.power = threading.Lock()  # one start or stop at a time, so that monitors are not added twice
+        self.output = collections.deque(maxlen=200)  # what was printed, for the host app
+        self.login = None  # the command that starts this at login
+        self.show_window = None  # brings the control window to the front, if that is what started this
+        self.secure(tls)
         self.open = True  # False: only devices that are here already may (re)connect
         self.version = 0
         self.epoch = 0  # a new value makes the host page start a fresh video connection
@@ -103,12 +108,77 @@ class Server(ThreadingHTTPServer):
         self.store = store
         self.devices = read_devices(store)  # "once" marks one that is not saved and ends with its session
 
+    def secure(self, tls):
+        """With `tls` from load_tls(), or without encryption if None."""
+        self.tls, self.fingerprint = tls or (None, "")
+        # A phone keeps its pairing per address, so each computer gets a port of its own on the phone.
+        phone_port = 20000 + zlib.crc32((self.fingerprint or socket.gethostname()).encode()) % 40000
+        self.cable = cable.Cable(self.server_address[1], phone_port, "https" if tls else "http", self.cable_changed)
+        self.local_name = None
+        # Only with encryption: elsewhere another computer may use this name, and the certificate gives it away.
+        if tls:
+            threading.Thread(target=self.find_name, daemon=True).start()
+
+    def turn_off(self):
+        """Stop from the host app: for everybody else the server is gone, but the host app can start it again."""
+        with self.changed:
+            self.on = False
+            for key in list(self.sessions):
+                self.sessions[key]["queue"].put({})  # ends its long poll, so the guest notices
+                self.end(key)
+            self.bump()
+        self.clean_up()
+
+    def turn_on(self, tls):
+        self.output.clear()
+        self.add_extended()
+        self.secure(tls)
+        with self.changed:
+            self.new_pin()
+            self.on = True
+            self.announce()
+            self.bump()
+
+    def announce(self):
+        addresses = ", ".join(f"{ip}:{self.server_address[1]}" for ip in lan_addresses() or [self.lan_ip])
+        print(f"Guest address         {addresses}\nPIN                   {self.pin}\n{self.input_status}")
+        print(f"Encrypted. Certificate fingerprint {self.fingerprint}" if self.tls else
+              "Not encrypted, and guests cannot type. Use --encrypt for both.", flush=True)
+
+    def add_extended(self):
+        for size in self.extend:
+            if not self.add_monitor(size):
+                self.clean_up()
+                raise OSError("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
+
+    def add_monitor(self, size):
+        if self.stopping:  # nobody would remove it
+            return False
+        monitor = monitors.start(size, len(self.monitors) + 1)
+        if monitor:
+            self.monitors.append(monitor)
+        return bool(monitor)
+
+    def clean_up(self):
+        """Give back what this added to the system."""
+        self.cable.turn(False)
+        while self.monitors:
+            try:
+                self.monitors.pop().terminate()
+            except (OSError, subprocess.SubprocessError):
+                pass  # the desktop is gone already
+        if self.audio_module:
+            subprocess.run(["pactl", "unload-module", self.audio_module], check=False)
+            self.audio_module = None
+
     def new_pin(self):
         self.pin = f"{secrets.randbelow(10**6):06}"
         self.failures = {}
 
     def finish_request(self, request, client_address):
         """Runs in the request's thread. One port serves TLS, plain HTTP and the video of phones on a cable."""
+        if not self.on and client_address[0] != "127.0.0.1":
+            return
         secure = None
         request.settimeout(60)
         try:
@@ -280,9 +350,9 @@ class Handler(BaseHTTPRequestHandler):
             page = (ROOT / "host.html").read_text(encoding="utf-8")
             no_input = "input.uinput" if sys.platform == "linux" else "input.unsupported"
             config = {"key": server.host_key, "input": "input.on" if server.backend else no_input,
-                      "fingerprint": server.fingerprint, "paired": bool(server.devices),
+                      "fingerprint": server.fingerprint, "paired": bool(server.devices), "window": bool(server.show_window),
                       "addresses": server.addresses(), "port": server.server_address[1],
-                      "linux": sys.platform == "linux", "windows": sys.platform == "win32",
+                      "linux": sys.platform == "linux", "windows": sys.platform == "win32", "sender": bool(SENDER),
                       "allow": can_allow_input() and not server.backend}
             self.reply(200, page.replace("__CONFIG__", json.dumps(config)).encode(), "text/html; charset=utf-8")
         # The pairing QR code holds the PIN, so it is for the host app only. An <img> sends no headers.
@@ -295,13 +365,17 @@ class Handler(BaseHTTPRequestHandler):
         # Browsers cannot set headers on a WebSocket, so the host key comes in the query.
         elif self.path == f"/input?key={server.host_key}" and self.local():
             self.input_socket()
+        elif self.path == f"/sender?key={server.host_key}" and self.local() and SENDER:
+            self.sender_socket()
         elif url.path == "/devices" and self.is_host():
             since = parse_qs(url.query).get("since", [""])[0]
             with server.changed:
                 server.changed.wait_for(lambda: str(server.version) != since, timeout=10)
                 result = {"version": server.version, "pin": server.pin, "stopping": server.stopping,
                           "open": server.open, "cable": server.cable.state,
-                          "devices": server.listing()}
+                          "devices": server.listing(), "running": server.on, "output": "".join(server.output)}
+            saved = prefs().read("host")  # the control window may have changed it
+            result["encrypt"], result["boot"] = saved.get("encrypt", bool(server.tls)), saved.get("boot", False)
             result["addresses"] = server.addresses()  # networks come and go: Wi-Fi, USB tethering
             result["virtual"] = monitors.kind()  # so may the driver for it
             self.reply(200, result)
@@ -316,8 +390,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.reply(404)
 
-    def input_socket(self):
-        """The host app streams input events over one WebSocket: no per-event request."""
+    def open_socket(self):
+        """Turn this request into a WebSocket."""
         magic = self.headers.get("Sec-WebSocket-Key", "") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         self.send_response(101)
         self.send_header("Upgrade", "websocket")
@@ -326,22 +400,31 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         self.connection.settimeout(None)
+
+    def messages(self):
+        """The texts that come in over the WebSocket, until it closes."""
+        while len(head := self.rfile.read(2)) == 2:
+            opcode, length = head[0] & 0x0F, head[1] & 0x7F
+            if length == 126:
+                length = int.from_bytes(self.rfile.read(2), "big")
+            # Stop on close, and on frames a browser never sends here: unmasked or over 64 KiB.
+            if opcode == 8 or head[1] & 0x7F == 127 or not head[1] & 0x80:
+                break
+            mask, data = self.rfile.read(4), self.rfile.read(length)
+            if opcode == 1:
+                yield bytes(byte ^ mask[i & 3] for i, byte in enumerate(data))
+
+    def input_socket(self):
+        """The host app streams input events over one WebSocket: no per-event request."""
+        self.open_socket()
         held = set()
         try:
-            while len(head := self.rfile.read(2)) == 2:
-                opcode, length = head[0] & 0x0F, head[1] & 0x7F
-                if length == 126:
-                    length = int.from_bytes(self.rfile.read(2), "big")
-                # Stop on close, and on frames a browser never sends here: unmasked or over 64 KiB.
-                if opcode == 8 or length == 127 or not head[1] & 0x80:
-                    break
-                mask, data = self.rfile.read(4), self.rfile.read(length)
+            for message in self.messages():
                 backend = self.server.backend  # may come later, once the user allows it
-                if opcode != 1 or not backend:
+                if not backend:
                     continue
                 try:
-                    event = json.loads(bytes(byte ^ mask[i & 3] for i, byte in enumerate(data)))
-                    apply_input(backend, event, bool(self.server.tls), held)
+                    apply_input(backend, json.loads(message), bool(self.server.tls), held)
                 except (ValueError, KeyError, TypeError, AttributeError):
                     pass  # one bad event must not cut off the rest
         finally:  # nothing stays down after the host app is gone, however it went
@@ -350,12 +433,43 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.backend:
                 self.server.backend.lift()
 
+    def sender_socket(self):
+        """Connects the host page to sender.py, line by line, for as long as the page is open."""
+        self.open_socket()
+        sender = subprocess.Popen([*SENDER, str(DATA / "encoders")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+        def back():
+            try:
+                for line in sender.stdout:
+                    line = line.strip()
+                    size = bytes([len(line)]) if len(line) < 126 else b"\x7e" + len(line).to_bytes(2, "big")
+                    self.wfile.write(b"\x81" + size + line)
+                self.wfile.write(b"\x88\x00")  # it ended: close
+            except (OSError, ValueError):
+                pass  # the page is gone
+        threading.Thread(target=back, daemon=True).start()
+        try:
+            for message in self.messages():
+                sender.stdin.write(message + b"\n")
+                sender.stdin.flush()
+        except OSError:
+            pass  # one of the two ended
+        try:
+            sender.stdin.close()  # it says goodbye to the guests and ends
+        except OSError:
+            pass
+        try:
+            sender.wait(3)
+        except subprocess.TimeoutExpired:
+            sender.kill()
+            sender.wait()
+
     def do_POST(self):
         try:
+            data = self.body()  # read it even to refuse it, or closing resets the connection and the answer can get lost
             if self.insecure():
                 self.close_connection = True
                 return self.reply(403)
-            data = self.body()
             if self.path == "/admin" and self.is_host():
                 result = self.admin(data)  # outside the lock: it runs other programs
             else:
@@ -383,11 +497,42 @@ class Handler(BaseHTTPRequestHandler):
             subprocess.Popen(["DisplaySwitch.exe", "/" + data["mode"]])
         elif action == "quit":
             threading.Thread(target=server.shutdown).start()
+        elif action == "stop":
+            with server.power:
+                if server.on:
+                    server.turn_off()
+        elif action == "start":
+            with server.power:
+                if not server.on:
+                    try:
+                        encrypt = prefs().read("host").get("encrypt", bool(server.tls))
+                        server.turn_on(load_tls(DATA) if encrypt else None)
+                    except (OSError, SystemExit, subprocess.SubprocessError) as error:
+                        print(f"Could not start: {error}")
+                        return 409, {"code": "host.failed"}
+        elif action == "encrypt":  # from the next start on
+            prefs().save("host", encrypt=bool(data["on"]))
+        elif action == "boot":
+            try:
+                autostart("commander-host", server.login, bool(data["on"]))
+            except OSError as error:
+                print(f"Could not change what starts at login: {error}")
+                return 409, {"code": "host.failed"}
+            prefs().save("host", boot=bool(data["on"]))
+        elif action == "guest":
+            subprocess.Popen(command("guest"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif action == "window" and server.show_window:
+            server.show_window()
         elif action in ("settings", "hotspot"):
             if not open_settings(action):
                 return 409, {"code": "err.settings"}
+        elif action == "encoders":  # Linux: where the user's own go
+            (DATA / "encoders").mkdir(parents=True, exist_ok=True)
+            if not shutil.which("xdg-open"):
+                return 409, {"code": "err.folder"}
+            subprocess.Popen(["xdg-open", str(DATA / "encoders")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif action == "cable":
-            server.cable.turn(bool(data["on"]))
+            server.cable.turn(bool(data["on"]) and server.on)
         elif action == "input":  # Linux: asks for the administrator's password
             server.backend = server.backend or allow_input()
             if not server.backend:
@@ -401,14 +546,15 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "monitor":
             if monitors.kind() == "krfb":
                 return 409, {"code": "err.krfb"}
-            monitor = monitors.start(str(data["size"]), len(server.monitors) + 1)
-            if not monitor:
-                return 409, {"code": "err.monitor"}
-            server.monitors.append(monitor)
+            with server.power:
+                if not server.on or not server.add_monitor(str(data["size"])):
+                    return 409, {"code": "err.monitor"}
         elif action == "audio":
-            server.audio_module = server.audio_module or start_audio_source()
-            if not server.audio_module:
-                return 409, {"code": "err.audio"}
+            with server.power:
+                if server.on and not server.stopping:  # otherwise nobody would remove it
+                    server.audio_module = server.audio_module or start_audio_source()
+                if not server.audio_module:
+                    return 409, {"code": "err.audio"}
         else:
             return 400, {}
         return 200, {}
@@ -487,12 +633,12 @@ class Handler(BaseHTTPRequestHandler):
             device_id = next((i for i, d in server.devices.items() if d["token"] == hashed), None)
             if not device_id:
                 return 401, {}
-            if not server.open and not server.find(device_id):
+            if not (server.open and server.on) and not server.find(device_id):
                 return 503, {}
             name = server.devices[device_id]["name"]
             state = "disconnected" if data.get("standby") else "connected"
         else:
-            if not server.open:
+            if not (server.open and server.on):
                 return 503, {}
             if server.failures.get(ip, 0) >= 5 or sum(server.failures.values()) >= 50:
                 return 429, {}
@@ -520,6 +666,21 @@ class Handler(BaseHTTPRequestHandler):
         server.sessions[key] = session
         server.set_state(session, state)
         return 200, {"key": key}
+
+
+def prefs():
+    """The module that keeps the switches. Not imported at the top: it needs this one."""
+    import prefs
+    return prefs
+
+
+def keep_output(kept):
+    """Also give what is printed from now on to `kept`."""
+    for stream in filter(None, (sys.stdout, sys.stderr)):  # a windowed Python has neither
+        def write(text, real=stream.write):
+            kept.append(text)
+            return real(text)
+        stream.write = write
 
 
 def program():
@@ -564,7 +725,10 @@ def open_app(url):
     if browser:
         redirect = DATA / "open.html"
         private_write(redirect, f'<meta http-equiv="refresh" content="0;url={url}">')
-        subprocess.Popen([browser, f"--app={redirect.as_uri()}"],
+        # The field trial marks the video "show at once" (playout delay 0), so guests do not smooth it: about 10 ms less.
+        # A browser that already runs ignores such options, hence a profile of its own.
+        subprocess.Popen([browser, f"--app={redirect.as_uri()}", f"--user-data-dir={DATA / 'host-profile'}",
+                          "--no-first-run", "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return bool(browser)
 
@@ -593,14 +757,14 @@ def lan_addresses():
         return []
 
 
-def answer_discovery(port, encrypted, sock):
+def answer_discovery(server, sock):
     """Guests broadcast "commander?" to find hosts."""
-    reply = json.dumps({"commander": 1, "name": socket.gethostname(), "port": port, "tls": encrypted}).encode()
     while True:
         try:
             message, sender = sock.recvfrom(64)
-            if message == b"commander?":
-                sock.sendto(reply, sender)
+            if message == b"commander?" and server.on:
+                sock.sendto(json.dumps({"commander": 1, "name": socket.gethostname(), "port": server.server_address[1],
+                                        "tls": bool(server.tls)}).encode(), sender)
         except OSError:
             if sock.fileno() < 0:
                 return
@@ -694,8 +858,55 @@ def autostart(name, arguments, enabled):
     return path
 
 
+def native():
+    """The server written in Rust, if it is here and runs on this computer."""
+    path = ROOT / ("commander-server.exe" if sys.platform == "win32" else "commander-server")  # in the built app
+    if not path.exists():
+        path = ROOT / "rust" / "target" / "release" / path.name
+        if not path.exists():
+            return None
+        if any(source.stat().st_mtime > path.stat().st_mtime for source in (ROOT / "rust" / "src").rglob("*.rs")
+               if source.parent.name != "vp8"):  # that is the encoder, a file of its own
+            print("rust/ has changed since its server was built, so the Python one runs.")
+            return None
+    try:
+        subprocess.run([str(path), "--check"], check=True, timeout=10, capture_output=True, text=True, env=native_environment())
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"The Rust server does not run here, so the Python one does. {error} {getattr(error, 'stderr', None) or ''}")
+        return None
+    return str(path)
+
+
+def native_environment():
+    """Tells the Rust server where the pages are and how to start this app again."""
+    known = {"COMMANDER_ROOT": str(ROOT), "COMMANDER_PYTHON": sys.executable}
+    if getattr(sys, "frozen", False):
+        known["COMMANDER_APP"] = program()
+    return {**{name: value for name, value in os.environ.items() if name != "COMMANDER_APP"}, **known}
+
+
+def hand_over(path):
+    """Become the Rust server. Windows cannot do that, so there this waits for it."""
+    arguments = [path, *sys.argv[1:]]
+    sys.stdout.flush()
+    if sys.platform != "win32":
+        os.execve(path, arguments, native_environment())
+    import ctypes
+    hidden = 0 if ctypes.windll.kernel32.GetConsoleWindow() else subprocess.CREATE_NO_WINDOW
+    process = subprocess.Popen(arguments, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr, creationflags=hidden,
+                               env=native_environment())
+    while True:
+        try:
+            sys.exit(process.wait())
+        except KeyboardInterrupt:
+            pass  # it got that too, and cleans up
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    path = None if "--python" in sys.argv else native()
+    if path:
+        hand_over(path)
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--encrypt", action="store_true",
                         help="HTTPS for guests; also allows them to type on this computer")
@@ -705,6 +916,7 @@ def main():
                         help="how long to keep a guest that stopped responding (at least 25, or -1 for ever)")
     parser.add_argument("--autostart", choices=("on", "off"), help="start at login with these options, then exit")
     parser.add_argument("--no-app", action="store_true", help="do not open the host app window")
+    parser.add_argument("--python", action="store_true", help="use this server, not the one written in Rust")
     parser.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)  # used by host.py
     args = parser.parse_args()
     if args.close_delay == -1:
@@ -726,30 +938,30 @@ def main():
                         tls, args.close_delay)
     except OSError as error:
         sys.exit(f"Cannot use port {args.port} ({error.strerror}). Is Commander already running?")
-    for size in args.extend:
-        monitor = monitors.start(size, len(server.monitors) + 1)
-        if not monitor:
-            sys.exit("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
-        server.monitors.append(monitor)
+    server.extend = args.extend
+    try:
+        server.add_extended()
+    except OSError as error:
+        sys.exit(str(error))
     discovery = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     discovery.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         discovery.bind(("", DISCOVERY_PORT))
-        threading.Thread(target=answer_discovery, args=(args.port, bool(tls), discovery), daemon=True).start()
+        threading.Thread(target=answer_discovery, args=(server, discovery), daemon=True).start()
     except OSError:
         print("Discovery is off: its port is in use.")
     url = f"http://localhost:{args.port}/host?key={server.host_key}"
-    opened = not args.no_app and open_app(url)
-    addresses = ", ".join(f"{ip}:{args.port}" for ip in lan_addresses() or [server.lan_ip])
-    print(f"Host app              {'opened' if opened else url + '  (open in Chrome or Edge)'}\n"
-          f"Guest address         {addresses}\n"
-          f"PIN                   {server.pin}\n{status}")
-    if args.managed:
+    server.login = [*command("server")[1:], *sys.argv[1:]]
+    if args.managed:  # by host.py, which puts its own options first and reads these lines
+        server.login = [*command("host")[1:], *sys.argv[1:sys.argv.index("--managed")]]
+        server.show_window = lambda write=sys.stdout.write: (write("Show window\n"), sys.stdout.flush())
         print(f"Host app URL          {url}")
         # host.py stops the server by closing the pipe, which also happens if it crashes.
         threading.Thread(target=lambda: (sys.stdin.read(), server.shutdown()), daemon=True).start()
-    print(f"Encrypted. Certificate fingerprint {server.fingerprint}" if tls else
-          "Not encrypted, and guests cannot type. Use --encrypt for both.", flush=True)
+    keep_output(server.output)
+    opened = not args.no_app and open_app(url)
+    print(f"Host app              {'opened' if opened else url + '  (open in Chrome or Edge)'}")
+    server.announce()
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # logout and `kill` clean up too
     try:
         server.serve_forever()
@@ -760,14 +972,8 @@ def main():
             server.stopping = True
             server.bump()
         time.sleep(0.3)
-        server.cable.turn(False)
-        for monitor in reversed(server.monitors):
-            try:
-                monitor.terminate()
-            except (OSError, subprocess.SubprocessError):
-                pass  # the desktop is gone already
-        if server.audio_module:
-            subprocess.run(["pactl", "unload-module", server.audio_module], check=False)
+        with server.power:  # a start may still be adding monitors
+            server.clean_up()
 
 
 if __name__ == "__main__":

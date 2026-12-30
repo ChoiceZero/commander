@@ -1,12 +1,12 @@
 ## Usar el móvil como segunda pantalla
 1. Inicia Commander en el ordenador. La ventana de control del servidor indica **En marcha**.
-2. Pulsa **Abrir aplicación anfitriona**, luego **Compartir pantalla**, y elige una pantalla. El estado indica **Compartiendo**.
-3. Escanea el código con el móvil. La aplicación anfitriona muestra el móvil como **quiere vincularse**.
+2. Pulsa **Abrir aplicación anfitriona**, abre **Pantalla** en su barra lateral, pulsa **Compartir pantalla**, y elige una pantalla. El estado indica **Compartiendo**.
+3. Escanea el código de **Conectar un dispositivo** con el móvil. La aplicación anfitriona muestra el móvil como **quiere vincularse**.
 4. Pulsa **Aceptar**. El móvil muestra tu pantalla.
 
 ## Controlar el ordenador tocando
 1. Usa un ordenador con Windows o Linux: un Mac solo muestra su pantalla. En Linux, pulsa antes **Permitir el control remoto** en la aplicación anfitriona. La Ayuda explica qué permite.
-2. Deja **Cifrado** activado en la ventana de control del servidor para poder escribir.
+2. Deja **Cifrado** activado en la ventana de control del servidor, o en la página **Servidor** de la aplicación anfitriona, para poder escribir.
 3. Conecta el móvil o la tableta como arriba.
 4. En **Menú**, pon **Tacto** en **pantalla táctil**.
 5. Toca y pellizca sobre la imagen. El ordenador responde como a una pantalla táctil.
@@ -14,7 +14,7 @@
 
 ## Tener un monitor extra real
 1. En KDE, instala `krfb`. En Windows, pulsa **Configurar monitores virtuales** en la aplicación anfitriona e instala el controlador.
-2. En la aplicación anfitriona, pulsa **Añadir monitor virtual**. El sistema gana una pantalla nueva.
+2. En la aplicación anfitriona, en **Pantalla**, pulsa **Añadir monitor virtual**. El sistema gana una pantalla nueva.
 3. Colócala en **Ajustes de pantalla**.
 4. Pulsa **Compartir pantalla** y elige el monitor nuevo. Arrastra una ventana hasta él y aparecerá en tu dispositivo.
 

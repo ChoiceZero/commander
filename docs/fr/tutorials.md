@@ -1,12 +1,12 @@
 ## Utiliser votre téléphone comme second écran
 1. Démarrez Commander sur l’ordinateur. La fenêtre de contrôle du serveur indique **En marche**.
-2. Cliquez sur **Ouvrir l’application hôte**, puis **Partager un écran**, et choisissez un écran. L’état indique que le partage est actif.
-3. Scannez le code avec le téléphone. L’application hôte affiche le téléphone avec **demande l’appairage**.
+2. Cliquez sur **Ouvrir l’application hôte**, ouvrez **Écran** dans sa barre latérale, cliquez sur **Partager un écran**, et choisissez un écran. L’état indique que le partage est actif.
+3. Scannez le code de **Connecter un appareil** avec le téléphone. L’application hôte affiche le téléphone avec **demande l’appairage**.
 4. Cliquez sur **Accepter**. Le téléphone affiche votre écran.
 
 ## Contrôler l’ordinateur au toucher
 1. Utilisez un ordinateur sous Windows ou Linux : un Mac ne fait qu’afficher son écran. Sous Linux, cliquez d’abord sur **Autoriser le contrôle à distance** dans l’application hôte. L’Aide explique ce que cela permet.
-2. Laissez **Chiffré** activé dans la fenêtre de contrôle du serveur pour pouvoir saisir du texte.
+2. Laissez **Chiffré** activé dans la fenêtre de contrôle du serveur, ou sur la page **Serveur** de l’application hôte, pour pouvoir saisir du texte.
 3. Connectez le téléphone ou la tablette comme ci-dessus.
 4. Dans **Menu**, réglez **Tactile** sur **écran tactile**.
 5. Touchez et pincez l’image. L’ordinateur réagit comme à un écran tactile.
@@ -14,7 +14,7 @@
 
 ## Obtenir un véritable écran supplémentaire
 1. Sous KDE, installez `krfb`. Sous Windows, cliquez sur **Configurer les écrans virtuels** dans l’application hôte et installez le pilote.
-2. Dans l’application hôte, cliquez sur **Ajouter un écran virtuel**. Le système gagne un nouvel écran.
+2. Dans l’application hôte, sous **Écran**, cliquez sur **Ajouter un écran virtuel**. Le système gagne un nouvel écran.
 3. Placez-le dans **Paramètres d’affichage**.
 4. Cliquez sur **Partager un écran** et choisissez le nouvel écran. Glissez-y une fenêtre : elle apparaît sur votre appareil.
 

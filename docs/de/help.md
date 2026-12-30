@@ -1,7 +1,7 @@
 ## Ein Gerät verbinden
 1. Auf dem Computer Commander starten und **Bildschirm freigeben** anklicken.
 2. Auf dem anderen Gerät den Code in der Host-App scannen oder die dort angezeigte Adresse für Gäste öffnen und die PIN eingeben.
-3. In der Host-App **Annehmen** anklicken. Ein gekoppeltes Gerät verbindet sich danach ohne Nachfrage. **Einmal erlauben** gilt, bis es sich trennt.
+3. **Annehmen** anklicken, im Fenster, das auf dem Computer erscheint, oder in der Host-App. Ein gekoppeltes Gerät verbindet sich danach ohne Nachfrage. **Einmal erlauben** in der Host-App gilt, bis es sich trennt.
 
 ## Steuerung per Berührung
 Steht **Touch** auf **Touchscreen** (im **Menü**), wirken die Finger wie ein Touchscreen am Computer: bis zu zehn, also funktionieren Zoomen mit zwei Fingern und die Gesten des Desktops.
@@ -38,8 +38,42 @@ Im **Menü** gibt es außerdem: **Drehen, um den Bildschirm zu füllen**, für e
 ## Das Bild ist langsam oder unscharf
 - USB-Kabel oder 5-GHz-WLAN in Routernähe verwenden.
 - Im **Menü** **Auflösung** oder **Bildrate** senken oder **Qualität** erhöhen, wenn das Netzwerk es erlaubt.
-- **wie dieser Bildschirm** unter **Auflösung** sendet nicht mehr Pixel, als das Gerät zeigen kann.
-- **Bildrate** geht bis 120, soweit der Browser und beide Bildschirme das schaffen. Die Host-App kann für jedes Gerät eine höchste Bildrate und Qualität festlegen.
+- **Auflösung** steht normalerweise auf **wie dieser Bildschirm**: Das sendet nicht mehr Pixel, als das Gerät zeigen kann.
+- **Bildrate** geht von 5 bis 240. **Wie dieser Bildschirm** folgt dem Gerät. In der Host-App legt **Bildrate** unter **Bildschirm** den Höchstwert für alle fest, und jedes Gerät hat zusätzlich eine eigene höchste Bildrate und Qualität. Ruckelt das Bild, 60 oder weniger wählen.
+
+## Auf dem Grafikchip komprimieren
+Unter Linux mit KDE, GNOME oder einem anderen Wayland-Desktop kann ein Intel-Chip das Bild komprimieren. Der Prozessor hat dann viel weniger zu tun, und das Bild ist schärfer. Die Verzögerung bleibt etwa gleich.
+
+Nötig ist ein Chip, der VP8 kodieren kann: Intel-Prozessoren etwa der 6. bis 10. Generation. Unter Ubuntu 26.04 installieren:
+`sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
+
+Commander neu starten. Wenn es klappt, steht **Encoder** unter **Bildschirm** auf **Automatisch**, und der Chip arbeitet ab der nächsten Freigabe. Eine Vorschau gibt es dann nicht. Commanders eigene Encoder erzeugen nur VP8, das frei von Lizenzgebühren ist. Der Intel-Treiber kostet nichts, aber Teile davon sind nicht quelloffen. Fehlt etwas, komprimiert wie bisher der Browser.
+
+## Einen eigenen Encoder verwenden
+Auf denselben Linux-Desktops lässt sich unter **Bildschirm**, **Encoder** wählen, was das Bild komprimiert, und Eigenes hinzufügen. **Eigenen hinzufügen…** öffnet den Ordner `~/.commander/encoders`. Jede Datei darin, die auf `.json` endet, beschreibt einen Encoder aus GStreamer:
+```
+{
+ "name": "VP9 (libvpx)",
+ "codec": "VP9",
+ "encoder": "vp9enc name=encoder deadline=1 cpu-used=9 row-mt=true lag-in-frames=0 end-usage=cbr keyframe-max-dist=1024",
+ "format": "I420",
+ "bitrate": "target-bitrate",
+ "unit": 1
+}
+```
+
+- `codec`: `VP8`, `VP9`, `AV1` oder `H264`. AV1 braucht außerdem `rtpav1pay` von GStreamer.
+- `encoder`: die GStreamer-Elemente, so wie `gst-launch-1.0` sie nimmt. Das Element, das komprimiert, braucht `name=encoder`. Auf konstante Bitrate und ohne Verzögerung einstellen, mit möglichst wenigen ganzen Bildern.
+- `format`: die Art Bild, die er annimmt. Ohne Angabe `NV12`.
+- `bitrate`: die Einstellung, die Commander an das Netz anpasst. Ohne Angabe `bitrate`. `unit` sagt, in wie vielen Bit pro Sekunde sie zählt. Ohne Angabe 1000.
+- `max_mbps`: nie mehr als das von ihm verlangen. `buffer`: eine Einstellung, die eine Achtelsekunde der Bitrate fassen soll.
+- `graphics_memory`: `true`, wenn er Bilder im VA-API-Grafikspeicher annimmt. `plain_format`: was statt `format` für Bilder gilt, die nicht im Grafikspeicher liegen.
+
+Zurück in der Host-App werden neue Dateien sofort ausprobiert, und sie sagt, was nicht stimmt, wenn eine nicht funktioniert. Encoder lassen sich während der Freigabe wechseln. Ein Gerät, das das Format nicht zeigen kann, bekommt VP8. Eine Datei mit demselben Namen wie eine von Commander, etwa `intel-vp8.json`, ersetzt diese.
+
+**VP8 (Commander, experimental)** in derselben Liste ist ein Encoder, der für Commander und für Desktops geschrieben wurde: Was stillsteht, kostet fast nichts, und was gescrollt oder gezogen wird, bleibt bei niedriger Bitrate scharf. Er arbeitet auf dem Prozessor, braucht also keinen besonderen Chip, belastet den Prozessor aber mehr als ein Intel-Chip. Für Filme und Spiele ist der Chip die bessere Wahl. Automatisch wählt ihn nie.
+
+Eine Encoder-Datei kann alles, was GStreamer kann, auch deine Dateien lesen und schreiben. Verwende daher nur Dateien, denen du vertraust. H.264 kann Lizenzgebühren kosten. Commander bringt dafür keinen Encoder mit: Ob du deinen verwenden darfst, musst du selbst prüfen.
 
 ## Erweitern statt spiegeln
 In der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben.

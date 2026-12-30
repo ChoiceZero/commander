@@ -6,6 +6,7 @@
   --border: #e4e4e7; --outline: #a1a1aa; --hover: #0000000a;
   --primary: #1b4ed8; --tonal: #dce5ff; --on-tonal: #0b2070; --error: #e7000b; --ok: #16a34a;
   --radius: 1.25rem; --inner: .25rem;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2388888f' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E");
   font: 14px/1.5 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 /* Follows the system, unless the user chose a theme: .light or .dark on the root. */
@@ -27,7 +28,7 @@
 body { margin: 0; background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased; }
 h1, h2 { margin: 0; font-weight: 500; }
 h1 { font-size: 1.5rem; }
-h2 { font-size: .875rem; color: var(--primary); margin: 1.5rem .25rem .5rem; }
+h2 { font-size: .875rem; color: var(--primary); margin: 1.5rem 1rem .5rem; }
 code, .mono { font-family: ui-monospace, "Roboto Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 
@@ -47,6 +48,8 @@ button.danger { color: var(--error); }
 select, input:not([type=checkbox]) {
   height: 2.75rem; padding: 0 1rem; background: transparent; border: 1px solid var(--outline); border-radius: 1rem;
 }
+select { appearance: none; -webkit-appearance: none; max-width: 100%; padding-right: 2.5rem; text-overflow: ellipsis; cursor: pointer;
+         background: var(--chevron) no-repeat right .9rem center / 1rem; }
 input:focus { border-color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 select option { background: var(--card); color: var(--fg); }
@@ -58,16 +61,28 @@ input[type=checkbox] {
 }
 input[type=checkbox]::after {
   content: ""; position: absolute; top: 6px; left: 6px; width: 1rem; height: 1rem; border-radius: 50%;
-  background: var(--outline); transition: all .15s;
+  background: var(--muted); transition: all .15s;
 }
 input[type=checkbox]:checked { background: var(--primary); border-color: var(--primary); }
 input[type=checkbox]:checked::after { top: 2px; left: 22px; width: 1.5rem; height: 1.5rem; background: #fff; }
 
-/* a segmented list: large corners at its ends, small ones and a hairline of background between rows */
-.card > *, .segments > * { background: var(--card); border-radius: var(--inner); }
+/* a segmented list: large corners around it, small ones and a hairline of background between rows */
+.card, .segments { border-radius: var(--radius); overflow: hidden; }
+.card > *, .segments > * { margin: 0; padding: .75rem 1rem; background: var(--card); border-radius: var(--inner); }
 .card > * + *, .segments > * + * { margin-top: 2px; }
-.card > :first-child, .segments > :first-child { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
-.card > :last-child, .segments > :last-child { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+/* rows: something on the left, its control on the right. An item is a row that is a button or a link itself. */
+.field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; min-height: 3.5rem; }
+.field > .text { flex: 1 1 14rem; }
+.item { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 3.5rem; color: var(--fg);
+        font-weight: 400; text-align: left; text-decoration: none; white-space: normal; }
+.item::after { content: ""; flex: none; width: 1rem; height: 1rem; margin-left: 1rem; background: var(--chevron); transform: rotate(-90deg); }
+.item.danger { color: var(--error); }
+.item:hover:not(:disabled) { background: var(--high); filter: none; }
+.item:focus-visible { outline-offset: -2px; }
+summary { display: flex; align-items: center; min-height: 2rem; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; width: 1rem; height: 1rem; margin: 0 .5rem 0 -.25rem; background: var(--chevron); transform: rotate(-90deg); transition: transform .15s; }
+details[open] > summary::before { transform: none; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .row > label { display: flex; align-items: center; gap: .5rem; }
 .brand { display: flex; align-items: center; }
@@ -76,11 +91,36 @@ input[type=checkbox]:checked::after { top: 2px; left: 22px; width: 1.5rem; heigh
 .badge::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
 .badge[data-state=connected] { color: var(--ok); }
 .badge[data-state=pending] { color: var(--primary); }
+
+/* The host app, and help and settings: links in a sidebar. In a narrow window they are a bar on top that scrolls sideways. */
+.app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+.app > aside { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 1.25rem .75rem;
+               border-right: 1px solid var(--border); overflow-y: auto; }
+.app .brand { padding: 0 .5rem; }
+.app nav { margin-top: 1.5rem; }
+.app nav a { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; margin-bottom: .25rem; padding: 0 1rem;
+             border-radius: 1.4rem; color: var(--fg); text-decoration: none; font-weight: 500; white-space: nowrap; }
+.app nav a:hover { background: var(--hover); }
+.app nav a[aria-current] { background: var(--tonal); color: var(--on-tonal); }
+.app .foot { margin-top: auto; }
+.app > main { width: 100%; max-width: 46rem; margin: 0 auto; padding: 0 1rem 2rem; }
+.app header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .25rem 1rem; min-height: 5rem; }
+.app header h2 { margin: 0; font-size: 1.5rem; color: var(--fg); }
+@media (max-width: 44rem) {
+  .app { display: block; }
+  .app > aside { position: static; height: auto; flex-flow: row wrap; align-items: center; justify-content: space-between; padding: .75rem 1rem 0; border-right: 0; }
+  .app .brand { padding: 0; }
+  .app .brand h1 { font-size: 1.25rem; }
+  .app nav { order: 1; flex: none; display: flex; width: calc(100% + 2rem); margin: .75rem -1rem 0; padding: 0 1rem; overflow-x: auto; scrollbar-width: none; }
+  .app nav a { margin: 0 .25rem 0 0; }
+  .app .foot { margin: 0 -1rem 0 0; }
+  .app header { min-height: 4rem; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 a { color: var(--primary); }
 #crash { position: fixed; z-index: 10; left: 1rem; right: 1rem; bottom: 1rem; display: flex; flex-wrap: wrap; gap: .75rem;
          align-items: center; padding: 1rem 1.25rem; background: var(--card); border: 1px solid var(--error);
          border-radius: var(--radius); }
-#crash > * { background: none; margin: 0; }
-#crash > button { background: var(--primary); }
+#crash > * { background: none; margin: 0; padding: 0; }
+#crash > button { background: var(--primary); padding: 0 1.25rem; border-radius: 1.4rem; }
 #crash span { flex: 1; min-width: 12rem; color: var(--muted); }

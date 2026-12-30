@@ -3,6 +3,7 @@
 `commander guest` are the others. From source, run host.py, server.py or guest.py instead."""
 import os
 import sys
+import traceback
 
 
 def prepare():
@@ -22,8 +23,24 @@ def prepare():
             os.environ["LD_LIBRARY_PATH"] = original
 
 
+def check():
+    """For the build: is everything the windows need in the file?"""
+    try:
+        import tkinter
+
+        import bundle
+        import guest  # noqa: F401
+        tkinter.Tcl()  # Tcl is in; no display needed
+        bundle.page()
+    except Exception:  # caught, as a windowed build would show a dialog and wait for a click
+        traceback.print_exc()
+        sys.exit(1)
+
+
 def main():
     prepare()
+    if sys.argv[1:] == ["--check"]:
+        return check()
     # The role goes: host.py hands what is left to the server.
     role = sys.argv.pop(1) if sys.argv[1:] and sys.argv[1] in ("host", "server", "guest") else "host"
     if role == "server":

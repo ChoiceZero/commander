@@ -33,12 +33,22 @@
   #tools button:hover, #tools button:focus-visible, #tools button[aria-expanded=true] { opacity: 1; }
   #type { width: 2.75rem; padding: 0; margin-right: .5rem; }
   #type svg { display: block; margin: auto; }
-  #menu { position: fixed; top: 4rem; right: .5rem; width: 18rem; max-height: calc(100% - 4.5rem); overflow: auto;
-          display: grid; gap: .15rem; padding: .5rem; background: var(--card); border-radius: var(--radius);
+  #menu { position: fixed; top: 4rem; right: .5rem; width: 21rem; max-width: calc(100% - 1rem); max-height: calc(100% - 4.5rem); overflow: auto;
+          padding: .75rem; background: var(--bg); border: 1px solid var(--border); border-radius: calc(var(--radius) + .75rem);
           box-shadow: 0 12px 32px #0008; }
-  #menu button { text-align: left; }
-  #menu label { display: flex; justify-content: space-between; gap: 1rem; align-items: center; min-height: 2.25rem; padding: 0 .75rem; }
-  #menu small { padding: .5rem .75rem; color: var(--muted); border-top: 1px solid var(--outline); }
+  /* what to do now on top, what to set once below */
+  .tiles { display: flex; flex-wrap: wrap; margin: -.125rem; }
+  .tiles button { display: flex; align-items: center; flex: 1 1 9rem; min-height: 3.25rem; margin: .125rem; padding: .25rem 1rem; text-align: left; white-space: normal; line-height: 1.2; }
+  .tiles svg { flex: none; margin-right: .75rem; }
+  #leave { flex-basis: 100%; justify-content: center; background: var(--card); }
+  #menu h2 { margin-top: 1rem; }
+  #menu label { display: flex; justify-content: space-between; align-items: center; min-height: 3rem; padding: .25rem 1rem; }
+  #menu label span { margin-right: 1rem; }
+  /* no frame: the row is one already, and the longest choice fits beside its name */
+  #menu select { flex: none; max-width: 65%; height: 2.5rem; margin-right: -.5rem; padding: 0 1.75rem 0 .5rem; border-color: transparent; color: var(--muted);
+                 background-position: right .25rem center; text-align: right; text-align-last: right; }
+  #menu small { display: block; margin: .75rem 1rem .25rem; color: var(--muted); }
+  #menu small:empty { display: none; }
   #typing { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
   /* At the top: an on-screen keyboard covers the bottom, and not every WebView says so. No `gap`: old WebViews. */
   #keys { position: fixed; top: 4rem; left: 0; right: 0; display: flex; overflow-x: auto; padding: 0 .5rem; touch-action: pan-x; }
@@ -71,23 +81,31 @@
 </div>
 <div id="keys" role="toolbar" data-i18n-aria-label="guest.keys" hidden></div>
 <div id="menu" hidden>
-  <button id="keyboard" class="ghost" data-i18n="keyboard"></button>
-  <button id="sound" class="ghost"></button>
-  <button id="full" class="ghost" data-i18n="guest.full"></button>
-  <button id="assist" class="ghost" data-i18n="help.about"></button>
-  <button id="leave" class="ghost danger" data-i18n="disconnect"></button>
-  <label><span data-i18n="guest.touch"></span> <select data-setting="touch"><option value="screen" data-i18n="guest.touch.screen"></option><option value="direct" data-i18n="guest.touch.direct"></option><option value="trackpad" data-i18n="guest.touch.trackpad"></option></select></label>
-  <label><span data-i18n="guest.fps"></span> <select data-setting="fps"><option>120</option><option>90</option><option>60</option><option>45</option><option>30</option><option>20</option><option>15</option><option>10</option><option>5</option></select></label>
-  <label><span data-i18n="guest.quality"></span> <select data-setting="mbps"><option value="40" data-i18n="guest.q.best"></option><option value="20" data-i18n="guest.q.high"></option><option value="8" data-i18n="guest.q.medium"></option><option value="3" data-i18n="guest.q.low"></option></select></label>
-  <label><span data-i18n="guest.resolution"></span> <select data-setting="scale"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="fit" data-i18n="guest.fit"></option></select></label>
-  <label><span data-i18n="guest.encoding"></span> <select data-setting="codec"><option value="" data-i18n="guest.automatic"></option><option value="H264">H.264</option><option value="VP8">VP8</option><option value="VP9">VP9</option><option value="AV1">AV1</option><option value="H265">H.265</option></select></label>
-  <label><span data-i18n="guest.pointer"></span> <input type="checkbox" data-setting="pointer"></label>
-  <label><span data-i18n="guest.mouse"></span> <select data-setting="mouse"><option value="mouse" data-i18n="guest.touch.direct"></option><option value="touch" data-i18n="guest.touch.screen"></option></select></label>
-  <label><span data-i18n="guest.pen"></span> <select data-setting="pen"><option value="pen" data-i18n="guest.pen.pressure"></option><option value="mouse" data-i18n="guest.touch.direct"></option><option value="off" data-i18n="guest.off"></option></select></label>
-  <label><span data-i18n="keyboard"></span> <input type="checkbox" data-setting="keys"></label>
-  <label><span data-i18n="guest.exit"></span> <select data-setting="exit"><option>Alt+Shift</option><option>Control+Shift</option><option>Control+Alt</option><option value="off" data-i18n="guest.off"></option></select></label>
-  <label><span data-i18n="guest.turn"></span> <input type="checkbox" data-setting="turn"></label>
-  <label id="wake"><span data-i18n="guest.awake"></span> <input type="checkbox" data-setting="awake"></label>
+  <div class="tiles">
+    <button id="keyboard"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h.01M10.2 9.5h.01M13.8 9.5h.01M17.5 9.5h.01M6.5 12.5h.01M10.2 12.5h.01M13.8 12.5h.01M17.5 12.5h.01M9 15.5h6"/></svg><span data-i18n="keyboard"></span></button>
+    <button id="sound"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg><span id="soundname"></span></button>
+    <button id="full"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg><span data-i18n="guest.full"></span></button>
+    <button id="assist"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 1 1 3.4 2.1c-.8.4-1.2.9-1.2 1.8M12 16.5h.01"/></svg><span data-i18n="help.about"></span></button>
+    <button id="leave" class="danger" data-i18n="disconnect"></button>
+  </div>
+  <h2 data-i18n="guest.control"></h2>
+  <div class="segments">
+    <label><span data-i18n="guest.touch"></span> <select data-setting="touch"><option value="screen" data-i18n="guest.touch.screen"></option><option value="direct" data-i18n="guest.touch.direct"></option><option value="trackpad" data-i18n="guest.touch.trackpad"></option></select></label>
+    <label><span data-i18n="guest.pointer"></span> <input type="checkbox" data-setting="pointer"></label>
+    <label><span data-i18n="guest.mouse"></span> <select data-setting="mouse"><option value="mouse" data-i18n="guest.touch.direct"></option><option value="touch" data-i18n="guest.touch.screen"></option></select></label>
+    <label><span data-i18n="guest.pen"></span> <select data-setting="pen"><option value="pen" data-i18n="guest.pen.pressure"></option><option value="mouse" data-i18n="guest.touch.direct"></option><option value="off" data-i18n="guest.off"></option></select></label>
+    <label><span data-i18n="keyboard"></span> <input type="checkbox" data-setting="keys"></label>
+    <label><span data-i18n="guest.exit"></span> <select data-setting="exit"><option>Alt+Shift</option><option>Control+Shift</option><option>Control+Alt</option><option value="off" data-i18n="guest.off"></option></select></label>
+  </div>
+  <h2 data-i18n="guest.picture"></h2>
+  <div class="segments">
+    <label><span data-i18n="guest.fps"></span> <select data-setting="fps"><option value="auto" data-i18n="guest.fit"></option><option>240</option><option>165</option><option>144</option><option>120</option><option>90</option><option>75</option><option>60</option><option>50</option><option>45</option><option>30</option><option>24</option><option>20</option><option>15</option><option>10</option><option>5</option></select></label>
+    <label><span data-i18n="guest.quality"></span> <select data-setting="mbps"><option value="40" data-i18n="guest.q.best"></option><option value="20" data-i18n="guest.q.high"></option><option value="8" data-i18n="guest.q.medium"></option><option value="3" data-i18n="guest.q.low"></option></select></label>
+    <label><span data-i18n="guest.resolution"></span> <select data-setting="scale"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="fit" data-i18n="guest.fit"></option></select></label>
+    <label><span data-i18n="guest.encoding"></span> <select data-setting="codec"><option value="" data-i18n="guest.automatic"></option><option value="H264">H.264</option><option value="VP8">VP8</option><option value="VP9">VP9</option><option value="AV1">AV1</option><option value="H265">H.265</option></select></label>
+    <label><span data-i18n="guest.turn"></span> <input type="checkbox" data-setting="turn"></label>
+    <label id="wake"><span data-i18n="guest.awake"></span> <input type="checkbox" data-setting="awake"></label>
+  </div>
   <small id="hint"></small>
 </div>
 <textarea id="typing" data-i18n-aria-label="guest.typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
@@ -109,7 +127,7 @@ let token = localStorage.getItem('token');
 const mobile = /Android|iPhone|iPad/.test(navigator.userAgent)
   || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const secure = location.protocol === 'https:';  // the host only accepts typing over HTTPS
-const prefs = { touch: 'screen', fps: '60', mbps: '20', scale: '1', codec: '', pointer: true, mouse: 'mouse', pen: 'pen',
+const prefs = { touch: 'screen', fps: 'auto', mbps: '20', scale: 'fit', codec: '', pointer: true, mouse: 'mouse', pen: 'pen',
                 keys: true, exit: 'Alt+Shift', turn: false, awake: true, muted: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 if (typeof prefs.pen === 'boolean') prefs.pen = prefs.pen ? 'mouse' : 'off';  // what older versions saved
 let view = { crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, flip: false, brightness: 0, contrast: 0 };
@@ -124,9 +142,7 @@ const post = (path, data) => fetch(path, { method: 'POST', headers: key ? { 'X-K
 const action = name => post('/guest', { action: name }).catch(() => say(t('guest.unreachable')));
 const fullscreen = () => document.documentElement.requestFullscreen?.().catch(() => {});
 
-$('name').value = localStorage.getItem('name') || query.get('name')
-  || (/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows PC'
-    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone / iPad' : /Linux/.test(navigator.userAgent) ? 'Linux PC' : t('guest.device'));
+$('name').value = localStorage.getItem('name') || query.get('name') || deviceName();
 // First run in a browser: nothing saved, and no code was scanned (which would be lost by leaving).
 if (!pref('setup') && !token && !query.get('name') && !location.hash.includes('pin=')) {
   sessionStorage.setItem('back', location.href);
@@ -185,7 +201,9 @@ function point(e) {
 
 // ---- settings and menu ----
 const save = () => localStorage.setItem('prefs', JSON.stringify(prefs));
-const sendConfig = () => send({ t: 'config', fps: +prefs.fps, mbps: +prefs.mbps, scale: +prefs.scale || 1, fit: prefs.scale === 'fit', hidden: document.hidden,
+let refresh = 60;
+screenRate(rate => { refresh = rate; sendConfig(); });
+const sendConfig = () => send({ t: 'config', fps: +prefs.fps || refresh, mbps: +prefs.mbps, scale: +prefs.scale || 1, fit: prefs.scale === 'fit', hidden: document.hidden,
   width: Math.round(screen.width * devicePixelRatio / 2) * 2, height: Math.round(screen.height * devicePixelRatio / 2) * 2 });
 $('wake').hidden = inApp || !navigator.wakeLock;  // the Android apps always keep the screen on
 const keyNames = keys => keys.replace('Control', t('key.ctrl')).replace('Shift', t('key.shift'));
@@ -218,8 +236,8 @@ $('toggle').onclick = () => menu($('menu').hidden);
 $('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : fullscreen(); menu(false); };
 function sound(muted) {
   video.muted = muted;
-  $('sound').textContent = t(muted ? 'guest.soundOn' : 'guest.soundOff');
-  video.play().catch(() => { video.muted = true; $('sound').textContent = t('guest.soundOn'); video.play().catch(() => {}); });
+  $('soundname').textContent = t(muted ? 'guest.soundOn' : 'guest.soundOff');
+  video.play().catch(() => { video.muted = true; $('soundname').textContent = t('guest.soundOn'); video.play().catch(() => {}); });
 }
 $('sound').onclick = () => { prefs.muted = !video.muted; save(); sound(prefs.muted); };
 sound(prefs.muted);
@@ -264,6 +282,10 @@ function releaseInput() {
   fingers.clear();
 }
 function onKey(e) {
+  if (e.key === 'Escape' && $('menu').contains(e.target)) {
+    menu(false);
+    $('toggle').focus();
+  }
   if (!document.body.classList.contains('live') || $('menu').contains(e.target)) return;
   const press = e.type === 'keydown';
   // AltGr counts as Control+Alt on Windows, so it is left out.
@@ -542,11 +564,7 @@ async function answer({ sdp, offer, relay }) {
     if (first.length) transceiver?.setCodecPreferences?.([...first, ...all.filter(c => !first.includes(c))]);
   }
   await peer.setLocalDescription();
-  await new Promise(done => {
-    if (peer.iceGatheringState === 'complete') return done();
-    peer.onicegatheringstatechange = () => peer.iceGatheringState === 'complete' && done();
-    setTimeout(done, 2000);
-  });
+  await gathered(peer);
   if (pc === peer) await post('/answer', { offer, sdp: peer.localDescription.sdp });
 }
 

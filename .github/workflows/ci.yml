@@ -21,6 +21,8 @@ jobs:
       fail-fast: false # show every platform's result
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      RUST: 1 # both servers are tested, not only the Python one
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -28,7 +30,14 @@ jobs:
           python-version: "3.14"
       - name: Install Tk and rpmbuild
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm
+        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm ffmpeg
+      - name: Lint, test and build the server
+        working-directory: rust
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+        shell: bash
       - name: Test
         run: python test.py
       - name: Build the standalone apps and start them
@@ -73,11 +82,9 @@ jobs:
         working-directory: android-modern
         run: ./gradlew --no-daemon lintRelease testDebugUnitTest assembleRelease
 
-  # shortcut: may fail without stopping a release, because this app was written without a Mac.
-  # Once it has passed and run on a real iPhone, remove continue-on-error and add it to build-release.yml.
+  # shortcut: only the simulator has run this app. Once a real iPhone has, add it to build-release.yml.
   ios:
     runs-on: macos-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Build for iPhone

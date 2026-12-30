@@ -1,0 +1,8 @@
+{
+ "name": "VP8 (libvpx)",
+ "codec": "VP8",
+ "encoder": "vp8enc name=encoder deadline=1 cpu-used=12 threads=4 end-usage=cbr keyframe-max-dist=1024 buffer-size=300 buffer-initial-size=150 buffer-optimal-size=200 static-threshold=100",
+ "format": "I420",
+ "bitrate": "target-bitrate",
+ "unit": 1
+}

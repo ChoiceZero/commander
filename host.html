@@ -7,100 +7,137 @@
 <link rel="stylesheet" href="/theme.css">
 <script src="/common.js"></script>
 <style>
-  header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-           padding: .6rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border); }
-  main { max-width: 44rem; margin: 0 auto; padding: 0 1rem 2rem; }
-  .card > * { padding: .75rem 1rem; margin: 0; }
-  .field { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  #asking { min-width: 1.4rem; margin-left: .5rem; padding: 0 .4rem; border-radius: .7rem; background: var(--primary); color: #fff; font-size: .75rem;
+            line-height: 1.4rem; text-align: center; }
+  #status { white-space: normal; }
+  section[inert] { opacity: .45; }
+  section > .card + .card, section > .card + ul { margin-top: .75rem; }
+  #output { height: 14rem; overflow: auto; white-space: pre-wrap; font-size: .8rem; }
+  #quit { margin-top: .75rem; }
+  #encoderstate { white-space: pre-line; }
+  small { display: block; }
   .big { font-size: 1.25rem; font-weight: 500; }
-  #pin { letter-spacing: .12em; }
+  #pin { font-size: 2rem; line-height: 1.2; letter-spacing: .12em; }
+  #named { margin: 0; overflow-wrap: anywhere; }
   #fingerprint { display: block; font-size: .72rem; margin-top: .25rem; }
-  /* each device is a row of the list, so the list itself has no background */
-  #devices { list-style: none; padding: 0; margin: 0; background: none; }
-  #devices:empty { display: none; }
-  #empty { border-radius: var(--radius) !important; }
-  #devices > li:first-child { border-top-left-radius: var(--inner); border-top-right-radius: var(--inner); }
-  #devices > li { padding: .75rem 1rem; }
-  .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .who b { font-weight: 500; }
-  details > summary { cursor: pointer; color: var(--muted); margin-top: .4rem; }
-  details > summary:hover { color: var(--fg); }
-  fieldset { border: 0; margin: 0; padding: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; }
-  fieldset label { display: flex; align-items: center; gap: .4rem; }
-  fieldset strong { flex-basis: 100%; font-weight: 500; font-size: .8rem; color: var(--muted); }
-  input[type=number] { width: 5.5rem; }
-  #size { width: 7.5rem; }
-  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem; background: var(--card); border-radius: var(--radius); }
-  .connect > * { background: none; margin: 0 !important; }  /* side by side, not stacked rows */
-  .connect > div { flex: 1; min-width: 14rem; }
-  .connect figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
-  .connect img { border-radius: var(--radius); }
-  #peek > summary { padding: 0; margin: 0; }
-  video { display: block; width: 100%; margin-top: .75rem; border-radius: var(--radius); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  .who { flex: 1; min-width: 12rem; overflow-wrap: anywhere; }
+  .who b { display: block; font-weight: 500; }
+  .who .mono { display: inline; margin-left: .5rem; }
+  li details { margin-top: .5rem; color: var(--muted); }
+  summary:hover { color: var(--fg); }
+  /* a device's settings: names on the left and controls on the right, in as many columns as fit */
+  fieldset { border: 0; margin: 0; padding: .5rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .25rem 2rem; color: var(--fg); }
+  fieldset label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 3rem; }
+  fieldset .row, fieldset h2 { grid-column: 1 / -1; }
+  fieldset h2 { margin: 1rem 0 0; }
+  input[type=number] { width: 6rem; }
+  #columns, #rows { width: 4.5rem; }
+  #size { width: 8rem; }
+  .all { flex-basis: 100%; }
+  .connect { display: flex; flex-wrap: wrap; gap: 1.5rem 2rem; padding: 1.5rem; background: var(--card); }
+  .connect > * { background: none; margin: 0 !important; padding: 0; }  /* side by side, not stacked rows */
+  .connect > div { flex: 1 1 16rem; display: grid; align-content: center; gap: 1.5rem; }
+  .connect p { margin: 0; }
+  .connect figure { flex: 0 1 15rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .75rem; }
+  .connect figcaption { text-align: center; }
+  .connect img { width: 100%; height: auto; border-radius: var(--radius); }
+  video { display: block; width: 100%; margin-top: .75rem; border-radius: 1rem; }
 </style>
-<header>
+<body class="app">
+<aside>
   <div class="brand"><i aria-hidden="true"></i><h1>Commander</h1></div>
-  <span class="row">
+  <nav>
+    <a href="#page-server" data-i18n="host.server">Server</a>
+    <a href="#page-connect" data-i18n="host.connect">Connect a device</a>
+    <a href="#page-screen" data-i18n="host.screen">Screen</a>
+    <a href="#page-devices"><span data-i18n="host.devices">Devices</span><span id="asking" hidden></span></a>
+  </nav>
+  <div class="foot">
     <a id="update" target="_blank" rel="noopener" hidden></a>
-    <span id="status" class="badge" role="status"></span>
     <button id="help" class="ghost" data-i18n="help.about"></button>
-  </span>
-</header>
+  </div>
+</aside>
 <main>
-  <h2 data-i18n="host.connect">Connect a device</h2>
-  <div class="card connect">
-    <figure>
-      <img id="qr" data-i18n-alt="host.qr" alt="" width="196" height="196" hidden>
-      <figcaption id="caption" class="muted"></figcaption>
-      <select id="address" data-i18n-aria-label="host.network" hidden></select>
-    </figure>
-    <div>
-      <p class="field"><span class="muted" data-i18n="host.address">Guest address</span><code id="urls" class="big"></code></p>
-      <p id="named" class="muted" style="overflow-wrap: anywhere"></p>
-      <p class="field"><span class="muted" data-i18n="pin"></span><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost" data-i18n="host.newPin">New PIN</button></span></p>
-      <p id="encryption" class="muted"></p>
-      <p id="input" class="muted"></p>
-      <p id="allow" hidden><button data-admin="input" data-i18n="host.allowInput"></button></p>
+  <header><h2 id="title"></h2><span id="status" class="badge" role="status"></span></header>
+  <!-- The same as the control window (host.py), so that either one is enough. -->
+  <section id="page-server">
+    <div class="card">
+      <div class="field"><span id="running" class="badge"></span>
+        <span><button id="startserver" class="primary" data-i18n="tk.start">Start</button><button id="stopserver" data-i18n="tk.stop">Stop</button></span></div>
+      <p class="field"><span class="text"><label for="encrypt" data-i18n="tk.encrypted"></label><small id="later" class="muted" data-i18n="host.nextStart" hidden></small></span><input type="checkbox" id="encrypt"></p>
+      <p class="field"><label for="boot" data-i18n="tk.boot"></label><input type="checkbox" id="boot"></p>
     </div>
-  </div>
-  <h2 data-i18n="host.screen">Screen</h2>
-  <div class="card">
-    <p class="row">
-      <button id="share" class="primary" data-i18n="host.share">Share a screen</button>
-      <button id="stop" data-i18n="host.stopSharing">Stop sharing</button>
-      <label><input type="checkbox" id="sound"> <span data-i18n="host.sound"></span></label>
-    </p>
-    <p class="field">
-      <label for="screen" class="muted" data-i18n="host.landsOn">Touch lands on</label>
-      <span class="row"><select id="screen"><option value="" data-i18n="host.wholeDesktop"></option></select><button id="list" data-i18n="host.listScreens">List screens</button></span>
-    </p>
-    <details id="peek"><summary data-i18n="host.preview">Preview</summary><video id="preview" autoplay muted playsinline></video></details>
-  </div>
-  <h2 data-i18n="host.devices">Devices</h2>
-  <div class="card">
-    <p class="field"><label for="open" data-i18n="host.open"></label><input type="checkbox" id="open" checked></p>
-    <p class="field"><span><label for="cable" data-i18n="host.cable"></label><br><small id="cablestate" class="muted"></small></span><input type="checkbox" id="cable"></p>
-    <p class="field" id="wall"><label for="which" class="muted" data-i18n="host.wall"></label><span class="row">
-      <select id="which"><option>1</option><option>2</option><option>3</option><option>4</option></select>
-      <input type="number" id="columns" min="1" max="8" value="2" data-i18n-aria-label="host.columns"> ×
-      <input type="number" id="rows" min="1" max="8" value="1" data-i18n-aria-label="host.rows">
-      <button id="tile" data-i18n="host.tile"></button><button id="untile" class="ghost" data-i18n="host.untile"></button>
-      <button id="wallshare" class="ghost"></button><button id="wallmain" class="ghost" data-i18n="dev.useMain"></button></span></p>
-    <p id="empty" class="muted" data-i18n="host.noDevices">No devices yet.</p>
+    <div class="card">
+      <button id="openwindow" class="item" data-admin="window" data-i18n="host.openServer">Open server app</button>
+      <button class="item" data-admin="guest" data-i18n="tk.guest"></button>
+      <button id="settings" class="item" data-i18n="nav.settings"></button>
+    </div>
+    <h2 data-i18n="tk.output">Server output</h2>
+    <div class="card"><pre id="output" class="mono" tabindex="0"></pre></div>
+    <button id="quit" data-admin="quit" class="ghost danger" data-i18n="host.quit">Quit</button>
+  </section>
+  <section id="page-connect" hidden>
+    <div class="card connect">
+      <figure>
+        <img id="qr" data-i18n-alt="host.qr" alt="" width="240" height="240" hidden>
+        <figcaption id="caption" class="muted"></figcaption>
+        <select id="address" data-i18n-aria-label="host.network" hidden></select>
+      </figure>
+      <div>
+        <p><small class="muted" data-i18n="host.address">Guest address</small><code id="urls" class="big"></code><small id="named" class="muted"></small></p>
+        <p><small class="muted" data-i18n="pin"></small><span class="row"><code id="pin" class="big"></code><button id="newpin" class="ghost" data-i18n="host.newPin">New PIN</button></span></p>
+      </div>
+    </div>
+    <div class="card">
+      <p class="field"><span id="input" class="text"></span><button id="allow" data-admin="input" data-i18n="host.allowInput" hidden></button></p>
+      <p id="encryption"></p>
+      <button class="item" data-admin="hotspot" data-i18n="host.hotspot"></button>
+    </div>
+  </section>
+  <section id="page-screen" hidden>
+    <div class="card">
+      <p class="row">
+        <button id="share" class="primary" data-i18n="host.share">Share a screen</button>
+        <button id="stop" data-i18n="host.stopSharing" hidden>Stop sharing</button>
+      </p>
+      <p class="field"><label for="sound" data-i18n="host.sound"></label><input type="checkbox" id="sound"></p>
+      <p class="field">
+        <label for="screen" data-i18n="host.landsOn">Touch lands on</label>
+        <span class="row"><select id="screen"><option value="" data-i18n="host.wholeDesktop"></option></select><button id="list" data-i18n="host.listScreens">List screens</button></span>
+      </p>
+      <details id="peek"><summary data-i18n="host.preview">Preview</summary><video id="preview" autoplay muted playsinline></video></details>
+    </div>
+    <h2 data-i18n="guest.picture">Picture</h2>
+    <div class="card">
+      <p class="field"><label for="fps" data-i18n="guest.fps"></label>
+        <select id="fps"><option value="" data-i18n="guest.fit"></option><option value="240">240 fps</option><option value="165">165 fps</option><option value="144">144 fps</option><option value="120">120 fps</option><option value="90">90 fps</option><option value="75">75 fps</option><option value="60">60 fps</option><option value="50">50 fps</option><option value="45">45 fps</option><option value="30">30 fps</option><option value="24">24 fps</option><option value="20">20 fps</option><option value="15">15 fps</option></select></p>
+      <p class="field" id="encoders"><span class="text"><label for="encoder" data-i18n="host.encoder"></label><small id="encoderstate" class="muted" role="status"></small></span>
+        <span class="row"><select id="encoder"></select><button data-admin="encoders" data-i18n="host.encoderAdd"></button></span></p>
+    </div>
+    <h2 data-i18n="host.monitors">Monitors</h2>
+    <div class="card">
+      <button class="item" data-admin="settings" data-i18n="host.displaySettings"></button>
+      <p id="arrange" class="row"><button data-mode="extend" data-i18n="host.extend"></button><button data-mode="clone" data-i18n="host.duplicate"></button></p>
+      <button id="driver" class="item" data-i18n="host.driver" hidden></button>
+      <p id="virtual" class="field" hidden><label for="size" data-i18n="host.monitorSize"></label>
+        <span class="row"><input id="size" value="1920x1080"><button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span></p>
+    </div>
+  </section>
+  <section id="page-devices" hidden>
+    <div class="card">
+      <p class="field"><label for="open" data-i18n="host.open"></label><input type="checkbox" id="open" checked></p>
+      <p class="field"><span class="text"><label for="cable" data-i18n="host.cable"></label><small id="cablestate" class="muted"></small></span><input type="checkbox" id="cable"></p>
+      <p class="field" id="wall"><label for="which" data-i18n="host.wall"></label><span class="row">
+        <select id="which"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        <input type="number" id="columns" min="1" max="8" value="2" data-i18n-aria-label="host.columns"> ×
+        <input type="number" id="rows" min="1" max="8" value="1" data-i18n-aria-label="host.rows">
+        <button id="tile" data-i18n="host.tile"></button></span>
+        <span class="row all"><button id="untile" data-i18n="host.untile"></button><button id="wallshare"></button><button id="wallmain" data-i18n="dev.useMain"></button></span></p>
+      <p id="empty" class="field"><span class="muted" data-i18n="host.noDevices">No devices yet.</span><button id="first" data-i18n="host.connect"></button></p>
+    </div>
     <ul id="devices" class="segments" aria-live="polite"></ul>
-  </div>
-  <h2 data-i18n="host.server">Server</h2>
-  <div class="card">
-    <p class="row">
-      <button data-admin="settings" data-i18n="host.displaySettings"></button>
-      <button data-admin="hotspot" data-i18n="host.hotspot"></button>
-      <span id="arrange" class="row"><button data-mode="extend" data-i18n="host.extend"></button><button data-mode="clone" data-i18n="host.duplicate"></button></span>
-      <button id="driver" data-i18n="host.driver" hidden></button>
-      <span id="virtual" class="row" hidden><input id="size" value="1920x1080" data-i18n-aria-label="host.monitorSize">
-        <button id="monitor" data-i18n="host.addMonitor">Add virtual monitor</button></span>
-      <button data-admin="quit" class="ghost danger" style="margin-left: auto" data-i18n="host.stopServer">Stop server</button>
-    </p>
-  </div>
+  </section>
 </main>
 <script>
 const config = __CONFIG__;
@@ -108,10 +145,27 @@ const $ = id => document.getElementById(id);
 translate();
 document.title = t('host.title');
 $('status').textContent = t('host.notSharing');
+const links = [...document.querySelectorAll('nav a')];
+function turnPage() {
+  const current = links.find(link => link.hash === location.hash) || links[0];
+  for (const link of links) {
+    if (link === current) link.scrollIntoView({ block: 'nearest', inline: 'center' });
+    link === current ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current');
+    $(link.hash.slice(1)).hidden = link !== current;
+  }
+  $('title').textContent = t(current.querySelector('span')?.dataset.i18n || current.dataset.i18n);
+  scrollTo(0, 0);
+}
+addEventListener('hashchange', turnPage);
+turnPage();
 // The other pages learn from this that they were opened by the host app, and how to get back.
 sessionStorage.setItem('hostKey', config.key);
 sessionStorage.setItem('back', location.href);
 if (!pref('setup') && !config.paired) location.replace('/pages#setup');
+$('first').onclick = () => { location.hash = '#page-connect'; };
+$('settings').onclick = () => window.open('/pages#settings');
+$('openwindow').hidden = !config.window;
+$('quit').hidden = config.window;  // closing the control window does that
 $('help').onclick = () => window.open('/pages#help');  // a new window: leaving this one would stop sharing
 dailyUpdate(found => Object.assign($('update'), { hidden: false, href: found.url,
   textContent: t('update.available', { version: found.tag }) }));
@@ -165,11 +219,11 @@ const peers = new Map();  // device id -> { pc, channel, epoch, offer, answered,
 const own = new Map();    // device id or "wall2" -> a screen shared only with that device or wall
 const canExtend = () => !!config.virtual && config.virtual !== 'driver';
 const sizes = new Map();  // device id -> "WIDTHxHEIGHT" of its screen
-let stream = null, devices = [], details = null;
+let stream = null, devices = [], details = null, running = true;
 const source = id => own.get(id) || own.get('wall' + settings(id).wall) || stream;
 
 // ---- per device settings, kept in this browser ----
-const DEFAULTS = { screen: '', pointer: true, keyboard: true, fps: 120, mbps: 100, wall: 1, left: 0, top: 0, width: 100, height: 100,
+const DEFAULTS = { screen: '', pointer: true, keyboard: true, fps: 240, mbps: 100, wall: 1, left: 0, top: 0, width: 100, height: 100,
                    rotate: 0, flip: false, brightness: 0, contrast: 0 };
 function settings(id) {
   // "control" is what older versions saved for both.
@@ -191,8 +245,9 @@ function sendView(id) {
 
 function status() {
   const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
-  say(stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
+  say(!running ? t('tk.stopped') : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
   $('status').dataset.state = stream || own.size ? 'connected' : '';
+  $('stop').hidden = !stream && !own.size;
 }
 
 // Map a point on the shared picture to a point on the whole desktop (both 0..1).
@@ -230,22 +285,26 @@ function drop(id) {
 function retune(id) {
   const peer = peers.get(id), media = source(id);
   if (!peer?.config || !media) return;
-  tune(peer.pc, peer.config, settings(id));
+  tune(peer.pc, peer.config, settings(id), media.getVideoTracks()[0].getSettings());
   // Capture no faster than the fastest guest of this screen needs.
   const rates = [...peers].filter(([other, { config }]) => config && source(other) === media)
-    .map(([other, { config }]) => Math.min(config.fps, settings(other).fps));
+    .map(([other, { config }]) => Math.min(config.fps, settings(other).fps, mostRate()));
   pace(media, Math.max(...rates));
 }
-const pace = (media, rate) => media.getVideoTracks()[0].applyConstraints({ frameRate: Math.min(120, Math.max(5, rate)) }).catch(console.error);
+// More than the screen shows would only be the same pictures again. A choice wins: the shared screen may be a faster one.
+let refresh = 60;
+const mostRate = () => +$('fps').value || refresh;
+const pace = (media, rate) => media.getVideoTracks()[0].applyConstraints({ frameRate: Math.min(240, Math.max(5, rate)) }).catch(console.error);
 
 // Chrome rejects overlapping changes, so they queue up.
-function tune(pc, { fps, mbps, scale, fit, width, height, hidden }, { width: cw, height: ch, fps: mostFps, mbps: mostMbps }) {
+function tune(pc, { fps, mbps, scale, fit, width, height, hidden }, { width: cw, height: ch, fps: mostFps, mbps: mostMbps }, shared) {
   pc.tuning = (pc.tuning || Promise.resolve()).then(() => {
     const sender = pc.getSenders().find(s => s.track?.kind === 'video');
     if (!sender) return;
     if (fit) {  // no more pixels than the guest's screen has, counting only the part it shows
-      const shared = sender.track.getSettings(), w = shared.width * cw / 100, h = shared.height * ch / 100;
+      const w = shared.width * cw / 100, h = shared.height * ch / 100;
       scale = Math.min(1, Math.max(width, height) / Math.max(w, h), Math.min(width, height) / Math.min(w, h)) || 1;
+      if (scale > .9) scale = 1;  // hardly faster, and every letter would be blurred
     }
     const params = sender.getParameters();
     params.degradationPreference = 'maintain-resolution';
@@ -253,17 +312,161 @@ function tune(pc, { fps, mbps, scale, fit, width, height, hidden }, { width: cw,
       priority: 'high', networkPriority: 'high',  // marks the packets, so Wi-Fi sends them first
       active: !hidden,  // nobody sees a hidden guest: send it no video (sound continues)
       maxBitrate: Math.min(mostMbps, Math.max(1, mbps)) * 1e6,
-      maxFramerate: Math.min(mostFps, Math.max(5, fps)),
+      maxFramerate: Math.min(mostFps, mostRate(), Math.max(5, fps)),
       scaleResolutionDownBy: Math.min(4, Math.max(1, 1 / scale)),
     });
     return sender.setParameters(params);
   }).catch(console.error);
 }
 
+// Without a maximum of its own in the answer, Chrome only looks for bandwidth up to a low default, and then guesses too
+// little even on a perfect link: a blurred picture that stutters. The guests' own limits still hold, see tune().
+// Without a start, it sends the first picture at 0.3 Mbit/s, so that comes a fifth of a second later.
+const withMaximum = sdp => sdp.split(/^(?=m=)/m).map(part => {
+  if (!part.startsWith('m=video')) return part;
+  const option = 'x-google-max-bitrate=100000;x-google-start-bitrate=10000';
+  for (const [line, type] of part.matchAll(/^a=rtpmap:(\d+) (?:VP8|VP9|AV1|H264|H265)\/.*$/gm)) {
+    const own = part.match(new RegExp(`^a=fmtp:${type} .*$`, 'm'))?.[0];
+    part = own ? part.replace(own, `${own};${option}`) : part.replace(line, `${line}\r\na=fmtp:${type} ${option}`);
+  }
+  return part;
+}).join('');
+
+// ---- Linux: sender.py films the screen, and one of its encoders compresses it instead of the browser ----
+// ChipMedia and ChipPeer have those parts of MediaStream and RTCPeerConnection that this page uses.
+const chip = { socket: null, encoders: [], media: new Map(), peers: new Map(), last: 0 };
+const refused = new Map();  // devices -> the encoders that do not work for them -> why
+// The chosen encoder. None: the browser does it.
+function encoder() {
+  const able = chip.encoders.filter(e => !e.error), choice = $('encoder').value;
+  return choice ? able.find(e => e.id === choice) : able.find(e => e.chip && e.codec === 'VP8');
+}
+// The chosen one, or else any for VP8, as every device shows that. An experimental one only if chosen. None: all of them failed for this device.
+const encoderFor = id => [encoder(), ...chip.encoders.filter(e => !e.error && !e.experimental && e.codec === 'VP8')]
+  .find(e => e && !refused.get(id)?.has(e.id));
+const order = message => chip.socket?.readyState === WebSocket.OPEN && chip.socket.send(JSON.stringify(message));
+
+// Starts it if necessary. Resolves when it is known which encoders work here.
+function startChip() {
+  if (chip.socket) return chip.ready;
+  return chip.ready = new Promise(done => {
+    const socket = chip.socket = new WebSocket(`ws://${location.host}/sender?key=${config.key}`);
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.encoders) {
+        const news = JSON.stringify(message.encoders) !== JSON.stringify(chip.encoders);
+        chip.encoders = message.encoders;
+        if (news) {  // otherwise leave the list as it is, as it may be open
+          refused.clear();
+          listEncoders();
+        }
+        done();
+      } else (chip.media.get(message.media) || chip.peers.get(message.peer))?.receive(message);
+    };
+    socket.onclose = () => {
+      chip.socket = null;
+      done();
+      for (const user of [...chip.peers.values(), ...chip.media.values()]) user.receive({ state: 'failed', ended: 'closed' });
+    };
+  });
+}
+
+class ChipMedia {
+  constructor(sound) {
+    Object.assign(this, { native: true, sound, number: ++chip.last, size: {} });
+    this.track = { kind: 'video', stop: () => { chip.media.delete(this.number); order({ do: 'stop', media: this.number }); },
+      getSettings: () => this.size, applyConstraints: async () => {} };  // each peer thins the pictures out itself
+    chip.media.set(this.number, this);
+    this.started = new Promise((done, fail) => Object.assign(this, { done, fail }));
+    order({ do: 'share', media: this.number });
+  }
+  getTracks() { return [this.track]; }
+  getVideoTracks() { return [this.track]; }
+  receive({ width, height, ended }) {
+    if (width) {
+      this.size = { width, height };
+      this.done(this);
+    } else if (ended && chip.media.delete(this.number)) {
+      this.fail(new Error(ended));
+      this.track.onended?.();
+    }
+  }
+}
+
+class ChipPeer {
+  constructor(media, encoder) {
+    Object.assign(this, { native: true, media, encoder, number: ++chip.last, connectionState: 'new', iceGatheringState: 'new', channels: {} });
+    chip.peers.set(this.number, this);
+  }
+  createDataChannel(name) {
+    return this.channels[name] = { readyState: 'connecting', send: data => order({ do: 'send', peer: this.number, channel: name, data }) };
+  }
+  addTrack() {}
+  // Until its offer is there, or it failed: starting an encoder can take seconds.
+  setLocalDescription() {
+    order({ do: 'offer', peer: this.number, media: this.media.number, sound: this.media.sound, encoder: this.encoder.id });
+    return new Promise(done => { this.settled = done; });
+  }
+  async setRemoteDescription({ sdp }) {
+    if (/^m=video 0 /m.test(sdp)) this.onrefused(`${this.encoder.codec} unsupported`);
+    else order({ do: 'answer', peer: this.number, sdp });
+  }
+  getSenders() {
+    return [{ track: this.media.track, getParameters: () => ({ encodings: [{}] }), setParameters: async ({ encodings: [e] }) => order({
+      do: 'tune', peer: this.number, fps: e.maxFramerate, kbps: Math.round(e.maxBitrate / 1000), scale: e.scaleResolutionDownBy, active: e.active }) }];
+  }
+  receive({ sdp, state, error, channel, open, data }) {
+    if (sdp) {
+      this.localDescription = { sdp };
+      this.iceGatheringState = 'complete';
+      this.settled();
+    } else if (state) {
+      this.connectionState = state;
+      if (state === 'failed') this.settled();
+      this.onconnectionstatechange?.();
+      if (error) this.onrefused(error);
+    } else if (data !== undefined) this.channels[channel].onmessage?.({ data });
+    else if (channel) {
+      this.channels[channel].readyState = open ? 'open' : 'closed';
+      this.channels[channel][open ? 'onopen' : 'onclose']?.();
+    }
+  }
+  close() {
+    if (chip.peers.delete(this.number)) order({ do: 'close', peer: this.number });
+    for (const channel of Object.values(this.channels)) channel.readyState = 'closed';
+    this.connectionState = 'closed';
+    this.settled?.();
+  }
+}
+
+// Chrome's VP8 encoder uses 8 threads from 1920x1080 on if the processor has more than 8 cores. They spend most of their
+// time waiting for each other: two guests get 28 pictures a second. Below that size it uses 3, for 50 pictures. So the
+// last two rows of such a screen stay behind. They are cut off in a worker, without copying the picture.
+// shortcut: larger screens keep the 8 threads, as too many rows would be missing
+const slimmed = new WeakMap();
+function slim(track) {
+  if (navigator.hardwareConcurrency <= 8 || !window.MediaStreamTrackProcessor || !window.MediaStreamTrackGenerator) return track;
+  if (!slimmed.has(track)) {
+    const cut = () => {
+      onmessage = ({ data: [from, to] }) => from.pipeThrough(new TransformStream({ transform(frame, out) {
+        const { x, y, width, height } = frame.visibleRect, rows = Math.floor((1920 * 1080 - 1) / width / 2) * 2;
+        if (height <= rows || height > rows + 8) return out.enqueue(frame);
+        out.enqueue(new VideoFrame(frame, { visibleRect: { x, y, width, height: rows }, displayWidth: width, displayHeight: rows }));
+        frame.close();
+      } })).pipeTo(to).catch(() => {}).then(close);
+    };
+    const worker = new Worker(URL.createObjectURL(new Blob([`(${cut})()`], { type: 'text/javascript' })));
+    const { readable } = new MediaStreamTrackProcessor({ track }), result = new MediaStreamTrackGenerator({ kind: 'video' });
+    worker.postMessage([readable, result.writable], [readable, result.writable]);
+    result.contentHint = 'detail';
+    slimmed.set(track, result);
+  }
+  return slimmed.get(track);
+}
 const slots = new Set();  // fingers on this computer's touchscreen, from all devices together
 
 async function offer({ id, epoch }) {
-  const pc = new RTCPeerConnection();
+  const pc = source(id).native ? new ChipPeer(source(id), encoderFor(id) || encoder()) : new RTCPeerConnection();
   const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
   const release = () => {
     for (const e of held.values()) {
@@ -275,6 +478,14 @@ async function offer({ id, epoch }) {
   };
   const peer = { pc, epoch, offer: Math.random().toString(36).slice(2), answered: false, release };
   peers.set(id, peer);
+  pc.onrefused = error => {
+    if (peers.get(id) !== peer) return;
+    refused.set(id, (refused.get(id) || new Map()).set(pc.encoder.id, error));
+    listEncoders();
+    if (!encoderFor(id)) return;
+    drop(id);
+    reconcile();
+  };
   const channel = peer.channel = pc.createDataChannel('input', { priority: 'high' });
   // Pointer moves get their own channel that never resends: a late position is worthless,
   // and waiting for it would hold back the newer ones.
@@ -318,14 +529,10 @@ async function offer({ id, epoch }) {
   // Sound goes in a stream of its own: in the same one, the guest would delay video to lip-sync it.
   const video = source(id);
   for (const track of video.getTracks())
-    pc.addTrack(track, track.kind === 'audio' ? new MediaStream([track]) : video);
+    pc.addTrack(track.kind === 'video' && !pc.native ? slim(track) : track, track.kind === 'audio' ? new MediaStream([track]) : video);
   await pc.setLocalDescription();
-  await new Promise(done => {
-    if (pc.iceGatheringState === 'complete') return done();
-    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && done();
-    setTimeout(done, 2000);
-  });
-  if (peers.get(id) === peer) await post('/offer', { to: id, offer: peer.offer, sdp: pc.localDescription.sdp });
+  await gathered(pc);
+  if (peers.get(id) === peer && pc.localDescription) await post('/offer', { to: id, offer: peer.offer, sdp: pc.localDescription.sdp });
 }
 
 // Make the video connections match what the server says.
@@ -338,7 +545,7 @@ function reconcile() {
     if (!peer) offer(device).catch(console.error);
     else if (!peer.answered && device.answer?.offer === peer.offer) {
       peer.answered = true;
-      peer.pc.setRemoteDescription({ type: 'answer', sdp: device.answer.sdp }).catch(console.error);
+      peer.pc.setRemoteDescription({ type: 'answer', sdp: peer.pc.native ? device.answer.sdp : withMaximum(device.answer.sdp) }).catch(console.error);
     }
   }
   status();
@@ -356,7 +563,7 @@ const element = (tag, properties = {}, ...children) => {
   return node;
 };
 
-const field = (label, input) => element('label', {}, label + ' ', input);
+const field = (label, input) => element('label', {}, element('span', { textContent: label }), input);
 const permissions = id => ['pointer', 'keyboard'].map(key => field(t('dev.' + key), element('input', {
   type: 'checkbox', checked: settings(id)[key], onchange: e => change(id, { [key]: e.target.checked }) })));
 
@@ -369,25 +576,26 @@ function deviceSettings(device) {
   const select = (key, options, value = Number) => element('select', {
     onchange: e => change(id, { [key]: value(e.target.value) }) },
     ...options.map(([v, text]) => new Option(text, v, false, String(s[key]) === String(v))));
-  const screens = [['', t('dev.sameAsAbove')],
+  const screens = [['', t('dev.asScreen')],
     ...(details?.screens || []).map((screen, i) => [i, screen.label || t('dev.screenN', { n: i + 1 })])];
   return element('fieldset', {},
-    element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
-      onclick: () => shareWith(id) }),
-    ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
-    ...(canExtend() && sizes.has(id) ? [element('button', {
-      textContent: t('dev.addMonitor', { size: sizes.get(id) }),
-      onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : []),
+    element('div', { className: 'row' },
+      element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
+        onclick: () => shareWith(id) }),
+      ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
+      ...(canExtend() && sizes.has(id) ? [element('button', {
+        textContent: t('dev.addMonitor', { size: sizes.get(id) }),
+        onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : [])),
     ...permissions(id),
     field(t('host.landsOn'), select('screen', screens, String)),
-    field(t('dev.fps'), number('fps', 5, 120)), field(t('dev.mbps'), number('mbps', 1, 100)),
-    element('strong', { textContent: t('dev.wall') }),
+    field(t('dev.fps'), number('fps', 5, 240)), field(t('dev.mbps'), number('mbps', 1, 100)),
+    element('h2', { textContent: t('dev.wall') }),
     field(t('host.wall'), select('wall', [1, 2, 3, 4].map(n => [n, n]))),
+    field(t('dev.rotate'), number('rotate', 0, 359)),
     field(t('dev.left'), number('left', 0, 99)), field(t('dev.top'), number('top', 0, 99)),
     field(t('dev.width'), number('width', 1, 100)), field(t('dev.height'), number('height', 1, 100)),
-    field(t('dev.rotate'), number('rotate', 0, 359)),
-    field(t('dev.flip'), check('flip')),
-    field(t('dev.brightness'), number('brightness', -50, 50)), field(t('dev.contrast'), number('contrast', -50, 50)));
+    field(t('dev.brightness'), number('brightness', -50, 50)), field(t('dev.contrast'), number('contrast', -50, 50)),
+    field(t('dev.flip'), check('flip')));
 }
 
 function render() {
@@ -424,7 +632,35 @@ function render() {
   }));
   const asking = devices.filter(d => d.state === 'pending').length;
   document.title = (asking ? `(${asking}) ` : '') + t('host.title');
+  $('asking').hidden = !asking;
+  $('asking').textContent = asking;
 }
+
+function showServer(server) {
+  if (running && !server.running) { running = false; stop(); }
+  $('running').textContent = t(running ? 'tk.running' : 'tk.stopped');
+  $('running').dataset.state = running ? 'connected' : '';
+  $('startserver').hidden = $('startserver').disabled = running;
+  $('stopserver').hidden = $('stopserver').disabled = !running;
+  for (const link of links.slice(1)) $(link.hash.slice(1)).inert = !running;
+  $('encrypt').checked = server.encrypt;
+  $('boot').checked = server.boot;
+  $('later').hidden = !running || server.encrypt === !!config.fingerprint;
+  if ($('output').textContent === server.output) return;
+  $('output').textContent = server.output;
+  $('output').scrollTop = $('output').scrollHeight;
+}
+for (const [id, action, back] of [['startserver', 'start', () => running], ['stopserver', 'stop', () => !running]])
+  $(id).onclick = async () => {
+    $(id).disabled = true;
+    if (!await admin({ action })) $(id).disabled = back();
+  };
+for (const id of ['encrypt', 'boot'])
+  $(id).onchange = async () => {
+    const on = $(id).checked;
+    if (!await admin({ action: id, on })) $(id).checked = !on;
+    if (id === 'encrypt') $('later').hidden = !running || on === !!config.fingerprint;
+  };
 
 // A long poll, not a timer: browsers slow timers down in background windows.
 async function watch() {
@@ -436,13 +672,15 @@ async function watch() {
         stop();
         return say(t('host.restarted'));
       }
-      let pin, stopping, addresses, open, cable;
-      ({ version, devices, pin, stopping, addresses, open, cable, virtual: config.virtual } = await response.json());
+      let pin, stopping, addresses, open, cable, server;
+      ({ version, devices, pin, stopping, addresses, open, cable, virtual: config.virtual, ...server } = await response.json());
       if (stopping) {
         stop();
         say(t('host.stopped'));
         return window.close();
       }
+      if (server.running && !running) return location.reload();  // its encryption may have changed
+      showServer(server);
       $('pin').textContent = pin;
       $('open').checked = open;
       $('cablestate').textContent = cable ? t(cable) : t('host.cableHint');
@@ -476,8 +714,10 @@ async function capture() {
   const sound = $('sound').checked;
   let media;
   try {
+    if (config.sender) await startChip();
+    if (encoder()) return await new ChipMedia(sound).started;
     // A capture can slow down later, but never go faster than it started.
-    media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 120 }, audio: sound && !config.linux });
+    media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 240 }, audio: sound && !config.linux });
   } catch (error) {
     say(t('host.cannotShare', { error: error.message }));
     return null;
@@ -514,7 +754,10 @@ function unshare(key) {
   reshare(() => own.delete(key));
 }
 // The preview only runs while it is open.
-const preview = () => { $('preview').srcObject = $('peek').open ? stream : null; };
+const preview = () => {
+  $('peek').hidden = !!stream?.native;
+  $('preview').srcObject = $('peek').open && !stream?.native ? stream : null;
+};
 $('peek').ontoggle = preview;
 
 function stop() {
@@ -546,6 +789,36 @@ $('list').onclick = async () => {
   render();
 };
 
+screenRate(rate => { refresh = rate; for (const id of peers.keys()) retune(id); });
+$('fps').value = pref('fps');
+$('fps').onchange = () => {
+  localStorage.setItem('fps', $('fps').value);
+  for (const id of peers.keys()) retune(id);
+};
+
+$('encoders').hidden = !config.sender;
+function listEncoders() {
+  const options = [new Option(t('host.encoderAuto'), ''), new Option(t('host.encoderBrowser'), 'browser'),
+    ...chip.encoders.map(e => Object.assign(new Option(e.name, e.id), { disabled: !!e.error }))];
+  $('encoder').replaceChildren(...options);
+  $('encoder').value = options.some(o => o.value === pref('encoder')) ? pref('encoder') : '';
+  const problems = [...refused].map(([id, errors]) =>
+    t('host.encoderRefused', { name: devices.find(d => d.id === id)?.name || '', error: [...errors.values()].join(', ') }));
+  problems.push(...chip.encoders.filter(e => e.own && e.error).map(e => `${e.id}: ${e.error}`));
+  const works = $('encoder').value === 'browser' || encoder();
+  $('encoderstate').textContent = [t(works ? 'host.encoderHint' : 'host.noEncoder'), ...problems].join('\n');
+}
+$('encoder').onchange = () => {
+  localStorage.setItem('encoder', $('encoder').value);
+  refused.clear();
+  listEncoders();
+  if (encoder()) for (const [id, { pc }] of peers) if (pc.native && pc.encoder.id !== encoder().id) drop(id);
+  reconcile();
+};
+if (config.sender) {
+  startChip().then(listEncoders);
+  addEventListener('focus', () => order({ do: 'list' }));  // the user may have added one meanwhile
+}
 $('newpin').onclick = () => admin({ action: 'newpin' });
 $('open').onchange = () => admin({ action: 'open', on: $('open').checked });
 $('cable').checked = pref('cable') === 'on';
