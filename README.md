@@ -211,11 +211,11 @@ Measured at 1080p with a limit of 20 Mbit/s, on a processor with 6 cores (time f
 
 | | This one | libvpx, as set in `processor-vp8.json` |
 |---|---|---|
-| Scrolling | 5.8 ms, 11 ms, 47.4 dB | 8.4 ms, 19 ms, 25.5 dB |
-| Dragging a window | 5.8 ms, 12 ms, 35.0 dB | 9.1 ms, 22 ms, 29.5 dB |
+| Scrolling | 7.9 ms, 9 ms, 44.3 dB | 8.4 ms, 19 ms, 25.5 dB |
+| Dragging a window | 8.3 ms, 9 ms, 38.4 dB | 9.1 ms, 22 ms, 29.5 dB |
 | Typing | 1.7 ms, 4 ms, 48.4 dB | 6.7 ms, 16 ms, 46.8 dB |
-| Switching windows | 3.5 ms, 8 ms, 42.1 dB | 6.4 ms, 17 ms, 46.4 dB |
-| Film | 8.9 ms, 22 ms, 36.7 dB | 9.7 ms, 22 ms, 37.8 dB |
+| Switching windows | 5.7 ms, 8 ms, 42.0 dB | 6.4 ms, 17 ms, 46.4 dB |
+| Film | 13.0 ms, 22 ms, 36.7 dB | 9.7 ms, 22 ms, 37.8 dB |
 
 It predicts only from the last picture and moves by whole pixels, so film takes more bits than it should. Automatic never picks it. `sender.py` loads it from `rust/target/release`, so build it first with `cargo build --release` in `rust/`.
 

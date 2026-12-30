@@ -852,7 +852,8 @@ def native():
         path = ROOT / "rust" / "target" / "release" / path.name
         if not path.exists():
             return None
-        if any(source.stat().st_mtime > path.stat().st_mtime for source in (ROOT / "rust" / "src").rglob("*.rs")):
+        if any(source.stat().st_mtime > path.stat().st_mtime for source in (ROOT / "rust" / "src").rglob("*.rs")
+               if source.parent.name != "vp8"):  # that is the encoder, a file of its own
             print("rust/ has changed since its server was built, so the Python one runs.")
             return None
     try:

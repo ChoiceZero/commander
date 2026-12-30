@@ -3,6 +3,7 @@
  "codec": "VP8",
  "encoder": "commandervp8enc name=encoder",
  "format": "NV12",
+ "graphics_memory": "if there",
  "plain_format": "BGRx",
  "unit": 1000
 }

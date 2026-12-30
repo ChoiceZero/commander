@@ -60,7 +60,8 @@ class Own(Gst.Element):
     """Commander's own encoder as an element for GStreamer. The work is done in rust/src/vp8."""
     templates = (
         Gst.PadTemplate.new("sink", Gst.PadDirection.SINK, Gst.PadPresence.ALWAYS, Gst.Caps.from_string(
-            "video/x-raw,format={BGRx,NV12},width=[1,16383],height=[1,16383]")),
+            "video/x-raw,format={BGRx,NV12},width=[1,16383],height=[1,16383];"
+            "video/x-raw(memory:VAMemory),format=NV12,width=[1,16383],height=[1,16383]")),
         Gst.PadTemplate.new("src", Gst.PadDirection.SRC, Gst.PadPresence.ALWAYS, Gst.Caps.from_string("video/x-vp8,profile=(string)0")))
     bitrate = GObject.Property(type=int, minimum=1, maximum=2_000_000, default=20_000, nick="kbit/s")
     library = gst = None
@@ -120,7 +121,7 @@ class Own(Gst.Element):
         info = GstVideo.VideoInfo.new_from_caps(event.parse_caps())
         if not self.encoder or (info.width, info.height) != (self.info.width, self.info.height):
             self.free()
-            # Three threads at 1080p, six at 4K: more hardly help. Never over half of the processor, which draws the desktop too.
+            # At most three threads at 1080p, six at 4K: more hardly help. It uses fewer when little changes. Never over half of the processor, which draws the desktop too.
             threads = min((os.cpu_count() or 2) // 2, 2 + info.width * info.height // 2_000_000, 8)
             self.encoder = self.library.vp8_new(info.width, info.height, max(1, threads))
         self.info = info
@@ -166,7 +167,9 @@ class Encoder:
     def __init__(self, path, text):
         self.text, self.own, self.error = text, path.parent != SHIPPED, None
         self.about = {"name": path.stem, "format": "NV12", "graphics_memory": False, "bitrate": "bitrate", "unit": 1000,
-                      "buffer": None, "max_mbps": 100}  # and "plain_format", if another one is better from normal memory
+                      "buffer": None, "max_mbps": 100}
+        # And "plain_format", if another one is better from normal memory. "graphics_memory" can also be "if there": then
+        # the encoder reads pictures that are there anyway without one more copy, but does not need the chip.
         try:
             self.about.update(json.loads(text))
             if self.about.get("codec") not in CODECS:
@@ -197,7 +200,7 @@ class Encoder:
 
     def test(self):
         """Really compress something: that the plugin is there says nothing about the chip or its driver."""
-        in_chip = bool(self.about["graphics_memory"])
+        in_chip = self.about["graphics_memory"] is True
         test = Gst.parse_launch(f"videotestsrc num-buffers=3 ! {self.line(in_chip)} ! {self.packets()} !"
                                 " fakesink name=out sync=false")
         element = test.get_by_name("encoder")
@@ -230,7 +233,7 @@ def load(folders):
     for name in encoders.keys() - files.keys():
         del encoders[name]
     tell(encoders=[{"id": name, "name": str(encoders[name].about["name"]), "codec": encoders[name].about.get("codec"),
-                    "chip": bool(encoders[name].about["graphics_memory"]), "own": encoders[name].own,
+                    "chip": encoders[name].about["graphics_memory"] is True, "own": encoders[name].own,
                     "error": encoders[name].error} for name in files])
 
 
