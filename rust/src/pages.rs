@@ -2,8 +2,9 @@
 use crate::system::{base64, root};
 use std::io;
 
+/// Git on Windows can write lines that end in \r\n. The pages are the same everywhere.
 pub fn read(name: &str) -> io::Result<String> {
-    std::fs::read_to_string(root().join(name))
+    Ok(std::fs::read_to_string(root().join(name))?.replace("\r\n", "\n"))
 }
 
 /// Text as JSON that is safe inside a <script> element.

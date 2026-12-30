@@ -192,7 +192,11 @@ pub fn open() -> (Option<Input>, String) {
     #[cfg(any(target_os = "linux", windows))]
     return match os::open() {
         Ok(device) => (Some(Input::new(Box::new(device))), "Remote control: on".into()),
-        Err(error) => (None, format!("View only: cannot open /dev/uinput ({error}). See README.")),
+        Err(error) => {
+            let error = error.to_string();
+            let reason = error.split(" (os error").next().unwrap_or_default(); // the number says nothing new
+            (None, format!("View only: cannot open /dev/uinput ({reason}). See README."))
+        }
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     (None, "View only: remote control is not supported on this OS".into())
