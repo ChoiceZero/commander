@@ -162,6 +162,7 @@ function measure() {
   // It was closed with the phone's own button, which leaves the focus where it is.
   if (focused() && width === room.width && height > whole - 20 && room.height < whole - 100) typing.blur();
   if (!focused()) [whole, wide] = [height, width > height];
+  else if (width !== room.width) [whole, wide] = [room.width, width > room.width];  // turned while typing: the height says nothing then
   room = { width, height, top: seen ? Math.max(0, Math.round(seen.offsetTop)) : 0 };
   $('stage').style.height = height + 'px';
   document.body.style.setProperty('--top', room.top + 'px');
@@ -316,7 +317,7 @@ function onKey(e) {
   // Soft keyboards report no usable key here; their text arrives as input events.
   if (paused || !canType() || !e.code || e.code === 'Unidentified' || e.key === 'Unidentified' || e.isComposing) return;
   // Some do name a key, but as on an English keyboard. What it types is right in any language.
-  if (mobile && e.target === typing && Array.from(e.key).length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+  if (press && mobile && e.target === typing && Array.from(e.key).length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) return;
   if (press) down.add(e.code); else if (!down.delete(e.code)) return;
   e.preventDefault();
   send({ t: 'key', code: e.code, down: press });
@@ -331,12 +332,13 @@ const tap = code => { send({ t: 'key', code, down: true }); send({ t: 'key', cod
 // It always starts with some filler, so that Backspace has what to delete and is reported, also when it is held down.
 // Not only spaces: a keyboard that deletes whole words would take them all at once.
 const START = [...', '.repeat(250)];
-let typed = START, refill;
+let typed = START, left = START.length, refill;  // left: how much of the filler is still there
 const reset = () => {
   clearTimeout(refill);
   typing.value = START.join('');
   typing.setSelectionRange(START.length, START.length);
   typed = START;
+  left = START.length;
 };
 typing.onfocus = () => { reset(); $('keys').hidden = false; layout(); };
 typing.onblur = () => { clearTimeout(refill); letGo(); $('keys').hidden = true; layout(); };
@@ -345,15 +347,17 @@ typing.oninput = e => {
   const now = Array.from(typing.value);
   let same = 0, tail = 0;
   while (same < typed.length && typed[same] === now[same]) same++;
-  const filler = Math.max(0, START.length - same);
+  const filler = Math.max(0, left - same);
   // Some keyboards edit in the middle of the filler. What follows is no text on the host, so do not type it again.
   if (filler) while (tail < Math.min(typed.length, now.length) - same && typed[typed.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  if (typed.length - tail > left) tail = 0;  // the change reaches into the text, so what follows is on the host
   // At most a word's worth of filler at once: "select all" and delete must not take 500 characters from the host.
   const gone = typed.length - same - tail;
   for (let i = Math.min(gone, Math.max(0, gone - filler) + 20); i > 0; i--) tap('Backspace');
   const added = now.slice(same, now.length - tail);
   for (let i = 0; i < added.length; i += 1000) send({ t: 'text', text: added.slice(i, i + 1000).join('') });  // the host takes no more at once
   typed = now;
+  if (filler) left = tail ? left - gone + added.length : same;
   if (letGo() || !now.length) return reset();  // after a shortcut, there is no text to correct later
   // Only in a pause: a keyboard that repeats Backspace remembers the text, and would go on in the wrong place.
   clearTimeout(refill);
@@ -389,6 +393,7 @@ for (const [label, code] of [['✕'], ['Esc', 'Escape'], ['Tab', 'Tab'], [t('key
   button.onmousedown = e => e.preventDefault();  // the text box keeps the focus, so the keyboard stays open
   let timer, repeated = false;
   button.onpointerdown = () => {
+    clearTimeout(timer);  // of another finger
     repeated = false;
     if (code && !modifiers.has(button)) timer = setTimeout(function again() {
       if (paused || !canType() || $('keys').hidden) return;
