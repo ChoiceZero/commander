@@ -13,41 +13,138 @@ from pathlib import Path
 
 try:
     import gi
-    for name in ("Gst", "GstSdp", "GstVideo", "GstWebRTC"):
+    for name in ("Gst", "GstRtp", "GstSdp", "GstVideo", "GstWebRTC"):
         gi.require_version(name, "1.0")
-    from gi.repository import Gio, GLib, GObject, Gst, GstSdp, GstVideo, GstWebRTC
+    from gi.repository import Gio, GLib, GObject, Gst, GstRtp, GstSdp, GstVideo, GstWebRTC
     Gst.init(None)
 except (ImportError, ValueError) as error:  # not installed
     if __name__ != "__main__":
         raise
-    print('{"encoders": []}')
-    sys.exit(f"Only the browser can compress the picture: {error}")
+    print('{"encoders": []}', flush=True)
+    print(f"Only the browser can compress the picture: {error}", file=sys.stderr)
+    try:
+        import portal
+    except ImportError:  # not even PyGObject
+        sys.exit()
+    sys.exit(portal.monitors_only(sys.stdin))
+
+from portal import Monitor, Portal, monitors_only, tell  # noqa: E402
 
 # How each format is cut into packets, and what the guest must know about it besides its name. The encoders that come
-# with Commander only make VP8: it is free of royalties and every guest shows it. Never add one for H.264 or H.265, as
+# with Commander only make VP8, VP9 and AV1, whose makers ask no royalties. Never add one for H.264 or H.265, as
 # distributing those can cost license fees. H.264 is here for people who bring an encoder that they may use.
 CODECS = {
     "VP8": ("rtpvp8pay picture-id-mode=15-bit", ""),
     "VP9": ("rtpvp9pay picture-id-mode=15-bit", ""),
-    "AV1": ("av1parse ! rtpav1pay", ""),
+    "AV1": ("av1parse ! commanderav1pay", ""),
     # without a profile, as the encoder decides that: guests then assume the simplest, but show others too
     "H264": ("h264parse config-interval=-1 ! rtph264pay aggregate-mode=zero-latency", ",packetization-mode=(string)1"),
 }
 TWCC = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
 PLAYOUT = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
 PLAIN = "video/x-raw,format={BGRx,BGRA,RGBx,RGBA}"
-PORTAL = "org.freedesktop.portal."
 SHIPPED = Path(__file__).resolve().parent / "encoders"
 
 # Commander's own encoder, beside this file in the standalone app
 OWN = [Path(__file__).resolve().parent / folder / "libcommander_vp8.so" for folder in ("", "rust/target/release")]
 
-printing, turn = threading.Lock(), threading.Lock()
+turn = threading.Lock()
 
 
-def tell(**message):
-    with printing:
-        print(json.dumps(message), flush=True)
+def obus(picture):
+    """The parts of an AV1 picture, without their sizes and without those that must not be sent."""
+    at = 0
+    while at < len(picture):
+        head, at = picture[at:at + 1 + (picture[at] >> 2 & 1)], at + 1 + (picture[at] >> 2 & 1)
+        size, shift = 0, 0
+        while head[0] & 2:
+            size |= (picture[at] & 127) << shift
+            at, shift = at + 1, shift + 7
+            if picture[at - 1] < 128:
+                break
+        else:  # no size: it is the last one
+            size = len(picture) - at
+        if head[0] >> 3 & 15 not in (2, 8, 15):  # where a picture starts, lists of tiles, padding
+            yield bytes([head[0] & ~2]) + head[1:] + picture[at:at + size]
+        at += size
+
+
+def av1_packets(picture, room):
+    """What goes into each packet, see https://aomediacodec.github.io/av1-rtp-spec/. Each part has its size before it."""
+    packets, now, goes_on = [], bytearray(1), 0
+    parts = list(obus(picture))
+    for part in parts:
+        while part:
+            if room - len(now) < 8:
+                packets.append(now)
+                now = bytearray([goes_on])
+            piece, part = part[:room - len(now) - 2], part[room - len(now) - 2:]
+            now += bytes([len(piece) & 127 | 128, len(piece) >> 7]) if len(piece) > 127 else bytes([len(piece)])
+            now += piece
+            goes_on = 128 if part else 0
+            if part:  # it goes on in the next one
+                now[0] |= 64
+                packets.append(now)
+                now = bytearray([goes_on])
+    packets.append(now)
+    if parts and parts[0][0] >> 3 & 15 == 1:  # nothing before this is needed
+        packets[0][0] |= 8
+    return packets
+
+
+class AV1(GstRtp.RTPBasePayload):
+    """Cuts AV1 into packets. GStreamer's own element for that, rtpav1pay, is not in most Linux distributions."""
+    templates = (
+        Gst.PadTemplate.new("sink", Gst.PadDirection.SINK, Gst.PadPresence.ALWAYS, Gst.Caps.from_string(
+            "video/x-av1,stream-format=(string)obu-stream,alignment=(string)tu")),
+        Gst.PadTemplate.new("src", Gst.PadDirection.SRC, Gst.PadPresence.ALWAYS, Gst.Caps.from_string(
+            "application/x-rtp,media=(string)video,payload=(int)[96,127],clock-rate=(int)90000,encoding-name=(string)AV1")))
+
+    @classmethod
+    def register_(cls):
+        if not Gst.ElementFactory.find("commanderav1pay"):
+            pointer, size, number = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int
+            gst, rtp = cls.gst, cls.rtp = ctypes.CDLL("libgstreamer-1.0.so.0"), ctypes.CDLL("libgstrtp-1.0.so.0")
+            gst.gst_buffer_list_new_sized.restype = gst.gst_buffer_new_memdup.restype = pointer
+            gst.gst_buffer_new_memdup.argtypes = [ctypes.c_char_p, size]
+            gst.gst_buffer_copy_into.argtypes = [pointer, pointer, number, size, size]
+            gst.gst_buffer_list_insert.argtypes = [pointer, number, pointer]
+            gst.gst_buffer_list_insert.restype = None
+            rtp.gst_rtp_base_payload_push_list.argtypes = [pointer] * 2
+            ctypes.pythonapi.PyCapsule_GetPointer.restype = pointer
+            ctypes.pythonapi.PyCapsule_GetPointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+            cls.set_metadata("Commander AV1 packets", "Codec/Payloader/Network/RTP", "Cuts AV1 into RTP packets", "Commander")
+            for template in cls.templates:
+                cls.add_pad_template(template)
+            Gst.Element.register(None, "commanderav1pay", Gst.Rank.NONE, cls)
+
+    def do_set_caps(self, _caps):
+        self.set_options("video", True, "AV1", 90000)
+        return self.set_outcaps_structure(None)
+
+    def do_handle_buffer(self, picture):
+        """Made without PyGObject: it would keep a hold on the packets, and then the base class cannot fill in their heads."""
+        packets, out = av1_packets(picture.extract_dup(0, picture.get_size()), self.get_property("mtu") - 12), self.gst.gst_buffer_list_new_sized(8)
+        for packet in packets:
+            data = bytes([128, 128 * (packet is packets[-1])]) + bytes(10) + packet
+            buffer = self.gst.gst_buffer_new_memdup(data, len(data))
+            self.gst.gst_buffer_copy_into(buffer, hash(picture), int(Gst.BufferCopyFlags.TIMESTAMPS), 0, -1)
+            self.gst.gst_buffer_list_insert(out, -1, buffer)
+        me = ctypes.pythonapi.PyCapsule_GetPointer(self.__gpointer__, None)
+        return Gst.FlowReturn(self.rtp.gst_rtp_base_payload_push_list(me, out))
+
+
+def chips():
+    """The converter of each graphics chip with a video driver. The first chip's has the plain name."""
+    names = [f.get_name() for f in Gst.Registry.get().get_feature_list(Gst.ElementFactory)]
+    found = [name for name in names if re.fullmatch(r"va(renderD\d+)?postproc", name)]
+    # GStreamer remembers what it found once, so the chip may be gone, or its driver.
+    return {name: device(part) for name in sorted(found, key=lambda name: (len(name), name))
+            if (part := Gst.ElementFactory.make(name))}
+
+
+def device(element):
+    return element.get_property("device-path") if element.find_property("device-path") else None
 
 
 class Map(ctypes.Structure):
@@ -166,6 +263,7 @@ class Encoder:
 
     def __init__(self, path, text):
         self.text, self.own, self.error = text, path.parent != SHIPPED, None
+        self.chip = None  # the converter of the chip that it runs on
         self.about = {"name": path.stem, "format": "NV12", "graphics_memory": False, "bitrate": "bitrate", "unit": 1000,
                       "buffer": None, "max_mbps": 100}
         # And "plain_format", if another one is better from normal memory. "graphics_memory" can also be "if there": then
@@ -174,22 +272,32 @@ class Encoder:
             self.about.update(json.loads(text))
             if self.about.get("codec") not in CODECS:
                 raise ValueError(f'"codec" must be one of {", ".join(CODECS)}')
-            self.test()
+            choices = self.about.get("encoder")  # chips differ in the name of theirs: the first that works
+            for self.about["encoder"] in choices if isinstance(choices, list) else [choices]:
+                try:
+                    self.test()
+                    break
+                except Exception as error:
+                    failure = error
+            else:
+                raise failure
         except Exception as error:  # anything can be in a file that somebody wrote by hand
             self.error = getattr(error, "message", None) or f"{type(error).__name__}: {error}"
 
-    def line(self, in_chip):
+    def line(self, chip):
         """From a picture to a compressed one. In graphics memory, the picture never leaves the chip if the encoder can read it
-        there. From normal memory, the processor converts faster than the chip, as the picture would have to go there."""
-        convert = "vapostproc name=convert" if in_chip else "videoconvertscale n-threads=2"
+        there. From normal memory, the processor converts faster than the chip, as the picture would have to go there.
+        `chip`: the converter of the chip that has the picture."""
+        convert = f"{chip} name=convert" if chip else "videoconvertscale n-threads=2"
         return f"{convert} ! capsfilter name=size ! {self.about['encoder']}"
 
     def packets(self):
         return f"{CODECS[self.about['codec']][0]} name=pay pt=96"
 
-    def size(self, in_chip, width, height):
-        memory = "(memory:VAMemory)" if in_chip and self.about["graphics_memory"] else ""
-        kind = self.about["format"] if in_chip else self.about.get("plain_format", self.about["format"])
+    def size(self, chip, width, height):
+        there = chip and self.about["graphics_memory"] and self.chip in (None, chip)  # one chip cannot read another's
+        memory = "(memory:VAMemory)" if there else ""
+        kind = self.about["format"] if chip else self.about.get("plain_format", self.about["format"])
         return Gst.Caps.from_string(f"video/x-raw{memory},format={kind},width={width},height={height}")
 
     def limit(self, element, kbps):
@@ -200,13 +308,15 @@ class Encoder:
 
     def test(self):
         """Really compress something: that the plugin is there says nothing about the chip or its driver."""
-        in_chip = self.about["graphics_memory"] is True
-        test = Gst.parse_launch(f"videotestsrc num-buffers=3 ! {self.line(in_chip)} ! {self.packets()} !"
+        element = Gst.parse_bin_from_description(self.about["encoder"], False).get_by_name("encoder")
+        where = element and device(element)
+        self.chip = next((name for name, chip in chips().items() if where and chip == where), None)
+        test = Gst.parse_launch(f"videotestsrc num-buffers=3 ! {self.line(self.chip)} ! {self.packets()} !"
                                 " fakesink name=out sync=false")
         element = test.get_by_name("encoder")
         if not element:
             raise ValueError('"encoder" needs an element with name=encoder')
-        test.get_by_name("size").set_property("caps", self.size(in_chip, 640, 480))
+        test.get_by_name("size").set_property("caps", self.size(self.chip, 640, 480))
         self.limit(element, 5000)
         test.set_state(Gst.State.PLAYING)
         end = test.get_bus().timed_pop_filtered(5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
@@ -222,6 +332,7 @@ def load(folders):
     """Of two files with the same name, the user's counts. Only new and changed ones are tested, as this also runs while
     a screen is shared."""
     Own.register_()
+    AV1.register_()
     files = {path.name: path for folder in folders for path in sorted(folder.glob("*.json"))}
     for name, path in files.items():
         try:
@@ -238,16 +349,29 @@ def load(folders):
                     "error": encoders[name].error} for name in files])
 
 
-def chip_formats():
+def chip_formats(chip):
     """The pictures in graphics memory that the chip can convert. "X" and "A" only differ in a byte it ignores, but it
     lists one and desktops send the other."""
     formats = []
-    for template in Gst.ElementFactory.find("vapostproc").get_static_pad_templates():
+    for template in Gst.ElementFactory.find(chip).get_static_pad_templates():
         caps = template.get_caps()
         for i in range(caps.get_size() if template.direction == Gst.PadDirection.SINK else 0):
             if caps.get_features(i).contains("memory:DMABuf"):
                 formats += re.findall(r"[AX]([RB]24:0x\w+)", caps.get_structure(i).to_string())
     return [kind + name for name in dict.fromkeys(formats) for kind in "XA"]
+
+
+def convertible(chip, sample):
+    """Whether the chip really can read this picture. Another one may have drawn it."""
+    test = Gst.parse_launch(f"appsrc name=in format=time ! {chip} ! video/x-raw,format=NV12 ! fakesink sync=false")
+    share_chip(test, chip)
+    test.get_by_name("in").set_property("caps", sample.get_caps())
+    test.set_state(Gst.State.PLAYING)
+    test.get_by_name("in").emit("push-buffer", sample.get_buffer().copy())
+    test.get_by_name("in").emit("end-of-stream")
+    end = test.get_bus().timed_pop_filtered(2 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+    test.set_state(Gst.State.NULL)
+    return bool(end) and end.type == Gst.MessageType.EOS
 
 
 def at_once(packet):
@@ -258,106 +382,69 @@ def at_once(packet):
     return packet[:start + 2] + (words + 1).to_bytes(2, "big") + packet[start + 4:end] + b"\x22\0\0\0" + packet[end:]
 
 
-class Portal:
-    """Asks the desktop for a screen. The user picks it in the desktop's own dialog."""
-
-    def __init__(self, done):
-        self.bus, self.done = Gio.bus_get_sync(Gio.BusType.SESSION), done
-        self.session = None
-        self.request("CreateSession", "(a{sv})", (), self.created, 
-                     session_handle_token=GLib.Variant("s", f"commander{time.monotonic_ns()}"))
-
-    def call(self, method, kind, arguments):
-        return self.bus.call_sync(PORTAL + "Desktop", "/org/freedesktop/portal/desktop", PORTAL + "ScreenCast", method,
-                                  GLib.Variant(kind, arguments), None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
-
-    def request(self, method, kind, arguments, then, **options):
-        """The answer comes as a signal, on a path that we can know before asking."""
-        token = f"commander{time.monotonic_ns()}"
-        path = f"/org/freedesktop/portal/desktop/request/{self.bus.get_unique_name()[1:].replace('.', '_')}/{token}"
-
-        def answered(_bus, _sender, _path, _interface, _signal, answer):
-            self.bus.signal_unsubscribe(number)
-            code, results = answer.unpack()
-            if code:
-                return self.done(None, "cancelled")
-            try:
-                then(results)
-            except GLib.Error as error:
-                self.done(None, error.message)
-        number = self.bus.signal_subscribe(PORTAL + "Desktop", PORTAL + "Request", "Response", path, None,
-                                           Gio.DBusSignalFlags.NONE, answered)
-        self.call(method, kind, (*arguments, {"handle_token": GLib.Variant("s", token), **options}))
-
-    def created(self, results):
-        self.session = results["session_handle"]
-        self.bus.signal_subscribe(PORTAL + "Desktop", PORTAL + "Session", "Closed", self.session, None,
-                                  Gio.DBusSignalFlags.NONE, lambda *_: self.done(None, "ended"))
-        self.request("SelectSources", "(oa{sv})", (self.session,), self.selected,
-                     types=GLib.Variant("u", 7), cursor_mode=GLib.Variant("u", 2))  # any kind; the pointer is in the picture
-
-    def selected(self, _results):
-        self.request("Start", "(osa{sv})", (self.session, ""), self.started)
-
-    def started(self, results):
-        node = results["streams"][0][0]
-        answer, fds = self.bus.call_with_unix_fd_list_sync(
-            PORTAL + "Desktop", "/org/freedesktop/portal/desktop", PORTAL + "ScreenCast", "OpenPipeWireRemote",
-            GLib.Variant("(oa{sv})", (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
-        self.done(f"pipewiresrc fd={fds.get(answer.unpack()[0])} path={node} do-timestamp=true min-buffers=4", None)
-
-    def close(self):
-        if self.session:
-            try:
-                self.bus.call_sync(PORTAL + "Desktop", self.session, PORTAL + "Session", "Close", None, None,
-                                   Gio.DBusCallFlags.NONE, 1000, None)
-            except GLib.Error:
-                pass  # closed already
-
-
 class Media:
     """One shared screen. It hands every new picture to the encoders that work for its guests."""
 
-    def __init__(self, number):
+    def __init__(self, number, monitor=None, held=False):
+        """`monitor`: make this one, see portal.Monitor. `held`: only that, as the browser films it."""
         self.number, self.peers, self.pipeline = number, set(), None
+        self.monitor, self.held = monitor, held
         self.feeds = {}  # see Peer.wish -> Feed
-        self.sample = self.size = self.in_chip = None
+        self.sample = self.size = self.chip = None
         self.portal = self.choose()
 
     def choose(self):
-        return Portal(self.chosen)
+        return Monitor(self.chosen, **self.monitor) if self.monitor else Portal(self.chosen)
 
     def chosen(self, source, error):
         if error:
             tell(media=self.number, ended=error)
             return self.stop()
-        formats = chip_formats() if Gst.ElementFactory.find("vapostproc") else []
-        if formats:
-            self.film(source, f"video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={{{','.join(formats)}}}", True)
-        else:
-            self.film(source, PLAIN, False)
+        if self.monitor:
+            tell(media=self.number, monitor=self.portal.name, token=self.portal.token)
+        if self.held:
+            return
+        self.source = source
+        # Through the chip only if it compresses too: reading a picture back from there can take long. Several chips:
+        # first the one that compresses. Normal memory always works.
+        working = [encoder.chip for encoder in encoders.values() if encoder.chip and not encoder.error]
+        self.ways = [*dict.fromkeys([*working, *chips()] if working else ()), None]
+        self.film()
 
-    def film(self, source, caps, in_chip):
-        self.in_chip = in_chip
-        self.pipeline = Gst.parse_launch(source + f' ! capsfilter caps="{caps}" ! appsink name=out'
+    def film(self):
+        self.chip = self.ways[0]
+        formats = self.chip and ",".join(chip_formats(self.chip))
+        caps = f"video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={{{formats}}}" if self.chip else PLAIN
+        self.pipeline = Gst.parse_launch(self.source + f' ! capsfilter caps="{caps}" ! appsink name=out'
                                          " emit-signals=true sync=false max-buffers=1 drop=true")
         self.pipeline.get_by_name("out").connect("new-sample", self.picture)
-
-        def failed(text):
-            if in_chip and not self.sample:  # this desktop keeps its pictures in another form
-                end(self.pipeline)
-                self.film(source, PLAIN, False)
-            else:
-                self.chosen(None, text)
-        watch(self.pipeline, failed)
+        watch(self.pipeline, self.failed)
         self.pipeline.set_state(Gst.State.PLAYING)
+
+    def failed(self, text):
+        if self.sample or not self.ways[1:]:
+            return self.chosen(None, text)
+        if self.pipeline:  # this desktop keeps its pictures in another form, or on another chip
+            end(self.pipeline)
+            self.ways.pop(0)
+            self.film()
+
+    def resize(self, size):
+        """KDE sends no more pictures once their size has changed, so film again from the start."""
+        self.portal.resize(**size)
+        if self.pipeline:
+            end(self.pipeline)
+            self.film()
 
     def picture(self, sink):
         sample = sink.emit("pull-sample")
         caps = sample.get_caps().get_structure(0)
-        if self.in_chip:  # see chip_formats
+        if self.chip:  # see chip_formats
             named = re.sub("X([RB]24:)", r"A\1", sample.get_caps().to_string())
             sample = Gst.Sample.new(sample.get_buffer(), Gst.Caps.from_string(named), None, None)
+            if not self.sample and not convertible(self.chip, sample):
+                GLib.idle_add(lambda pipeline=self.pipeline: pipeline is self.pipeline and self.failed("unreadable") and False)
+                return Gst.FlowReturn.EOS
         self.sample = sample
         size = caps.get_value("width"), caps.get_value("height")
         if size != self.size:
@@ -390,11 +477,11 @@ class Feed:
         self.bitrate, self.encoded = 20_000_000, 0  # bit/s now, and what the encoder aims for in kbit/s
         self.lock, self.turn = threading.Lock(), False
         self.pipeline = Gst.parse_launch("appsrc name=frames is-live=true format=time max-buffers=1 leaky-type=downstream ! "
-                                         + kind.line(media.in_chip) + " ! appsink name=out emit-signals=true sync=false")
+                                         + kind.line(media.chip) + " ! appsink name=out emit-signals=true sync=false")
         self.encoder, self.frames = self.pipeline.get_by_name("encoder"), self.pipeline.get_by_name("frames")
         self.pipeline.get_by_name("out").connect("new-sample", self.compressed)
         watch(self.pipeline, self.failed)
-        share_chip(self.pipeline)
+        share_chip(self.pipeline, media.chip)
         convert = self.pipeline.get_by_name("convert")
         if convert:
             convert.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, self.enter)
@@ -409,7 +496,7 @@ class Feed:
         _, width, height, self.fps, _ = wish
         self.media.feeds[wish] = self
         if width:
-            self.pipeline.get_by_name("size").set_property("caps", self.kind.size(self.media.in_chip, width, height))
+            self.pipeline.get_by_name("size").set_property("caps", self.kind.size(self.media.chip, width, height))
 
     def failed(self, text):
         for peer in tuple(self.peers):
@@ -461,7 +548,8 @@ class Feed:
             if not self.pipeline:
                 return Gst.FlowReturn.EOS
             self.backlog += picture.get_size()
-            age = self.time() - picture.pts
+            # Some encoders, such as NVIDIA's, count from 1000 hours on. The segment says so.
+            age = self.time() - sample.get_segment().to_running_time(Gst.Format.TIME, picture.pts)
         whole = not picture.has_flags(Gst.BufferFlags.DELTA_UNIT)
         for peer in tuple(self.peers):
             peer.take(sample, picture, age, whole)
@@ -723,7 +811,7 @@ class Peer:
 
 
 GOODBYE = 200  # ms
-encoders, medias, peers, chip = {}, {}, {}, None
+encoders, medias, peers, shared = {}, {}, {}, {}
 
 
 def watch(pipeline, failed, web=None):
@@ -743,16 +831,16 @@ def no_router(_pipeline, _part, element):
         element.get_property("agent").set_property("upnp", False)
 
 
-def share_chip(pipeline):
+def share_chip(pipeline, chip):
     """All guests get the same picture, and GStreamer remembers with it where the chip has it. That is only true for one
     connection to the chip, so there must be only one: another one would use memory that is not its own."""
-    global chip
     if not chip:
-        chip = Gst.Pipeline.new(None)
-        if Gst.ElementFactory.find("vapostproc"):
-            chip.add(Gst.ElementFactory.make("vapostproc"))
-        chip.set_state(Gst.State.READY)
-    for context in chip.get_contexts():
+        return
+    if chip not in shared:
+        shared[chip] = Gst.Pipeline.new(None)
+        shared[chip].add(Gst.ElementFactory.make(chip))
+        shared[chip].set_state(Gst.State.READY)
+    for context in shared[chip].get_contexts():
         pipeline.set_context(context)
 
 
@@ -766,9 +854,11 @@ def handle(message):
     match message["do"]:
         case "share":
             try:
-                medias[message["media"]] = Media(message["media"])
+                medias[message["media"]] = Media(message["media"], message.get("monitor"), message.get("held"))
             except Exception as error:  # the page waits for an answer, whatever it is
                 tell(media=message["media"], ended=str(error))
+        case "size" if media:
+            media.resize(message["size"])
         case "stop" if media:
             media.stop()
         case "offer" if media:
@@ -805,7 +895,8 @@ def read(lines, folders, loop):
 def main():
 
     if not Gst.ElementFactory.find("webrtcbin") or not Gst.ElementFactory.find("nicesrc"):
-        return tell(encoders=[])
+        tell(encoders=[])
+        return monitors_only(sys.stdin)
     loop = GLib.MainLoop()
     threading.Thread(target=read, args=(sys.stdin, [SHIPPED, *map(Path, sys.argv[1:])], loop), daemon=True).start()
     loop.run()

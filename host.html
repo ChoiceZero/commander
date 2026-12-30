@@ -218,20 +218,20 @@ async function admin(data) {
 const peers = new Map();  // device id -> { pc, channel, epoch, offer, answered, release }
 const own = new Map();    // device id or "wall2" -> a screen shared only with that device or wall
 const canExtend = () => !!config.virtual && config.virtual !== 'driver';
-const sizes = new Map();  // device id -> "WIDTHxHEIGHT" of its screen
 let stream = null, devices = [], details = null, running = true;
 const source = id => own.get(id) || own.get('wall' + settings(id).wall) || stream;
 
 // ---- per device settings, kept in this browser ----
-const DEFAULTS = { screen: '', pointer: true, keyboard: true, fps: 240, mbps: 100, wall: 1, left: 0, top: 0, width: 100, height: 100,
+const DEFAULTS = { extend: false, size: '', zoom: 1, token: '', screen: '', pointer: true, keyboard: true, fps: 240, mbps: 100, wall: 1, left: 0, top: 0, width: 100, height: 100,
                    rotate: 0, flip: false, brightness: 0, contrast: 0 };
 function settings(id) {
   // "control" is what older versions saved for both.
   const { control = true, ...saved } = JSON.parse(localStorage.getItem('device:' + id) || '{}');
   return { ...DEFAULTS, pointer: control, keyboard: control, ...saved };
 }
+const remember = (id, values) => store('device:' + id, JSON.stringify({ ...settings(id), ...values }));
 function change(id, values) {
-  reshare(() => localStorage.setItem('device:' + id, JSON.stringify({ ...settings(id), ...values })));  // the wall may have its own screen
+  reshare(() => remember(id, values));  // the wall may have its own screen
   if ('pointer' in values || 'keyboard' in values) peers.get(id)?.release();  // its "up" would not get through any more
   retune(id);
   sendView(id);
@@ -252,9 +252,11 @@ function status() {
 
 // Map a point on the shared picture to a point on the whole desktop (both 0..1).
 // shortcut: assumes monitors use the same scaling, convert per-monitor DPI if touch lands off-target
-function toDesktop(e, id) {
+function toDesktop({ screen, ...e }, id) {  // not the guest but this page says which screen
+  const monitor = own.has(id) && mine.get(id);
+  if (monitor?.touch && /^(touch|slide|pen|stroke|penaway)$/.test(e.t)) return { ...e, screen: monitor.name };
   const choice = settings(id).screen !== '' ? settings(id).screen : $('screen').value;
-  const picked = choice !== '' && details?.screens[choice];
+  const picked = monitor ? monitor.screen : choice !== '' && details?.screens[choice];
   if (!picked || e.x === undefined) return e;
   const all = details.screens;
   const left = Math.min(...all.map(s => s.left)), top = Math.min(...all.map(s => s.top));
@@ -336,10 +338,10 @@ const withMaximum = sdp => sdp.split(/^(?=m=)/m).map(part => {
 // ChipMedia and ChipPeer have those parts of MediaStream and RTCPeerConnection that this page uses.
 const chip = { socket: null, encoders: [], media: new Map(), peers: new Map(), last: 0 };
 const refused = new Map();  // devices -> the encoders that do not work for them -> why
-// The chosen encoder. None: the browser does it.
+// The chosen encoder. None: the browser does it. By itself a graphics chip, with the format that most devices show best.
 function encoder() {
   const able = chip.encoders.filter(e => !e.error), choice = $('encoder').value;
-  return choice ? able.find(e => e.id === choice) : able.find(e => e.chip && e.codec === 'VP8');
+  return choice ? able.find(e => e.id === choice) : ['VP8', 'VP9', 'AV1'].map(codec => able.find(e => e.chip && e.codec === codec)).find(Boolean);
 }
 // The chosen one, or else any for VP8, as every device shows that. An experimental one only if chosen. None: all of them failed for this device.
 const encoderFor = id => [encoder(), ...chip.encoders.filter(e => !e.error && !e.experimental && e.codec === 'VP8')]
@@ -372,23 +374,27 @@ function startChip() {
 }
 
 class ChipMedia {
-  constructor(sound) {
-    Object.assign(this, { native: true, sound, number: ++chip.last, size: {} });
+  // `monitor`: make this one, see portal.py. `held`: only that, as the browser films it.
+  constructor(sound, monitor, held) {
+    Object.assign(this, { native: true, sound, held, number: ++chip.last, size: {} });
     this.track = { kind: 'video', stop: () => { chip.media.delete(this.number); order({ do: 'stop', media: this.number }); },
       getSettings: () => this.size, applyConstraints: async () => {} };  // each peer thins the pictures out itself
     chip.media.set(this.number, this);
     this.started = new Promise((done, fail) => Object.assign(this, { done, fail }));
-    order({ do: 'share', media: this.number });
+    order({ do: 'share', media: this.number, monitor, held });
   }
   getTracks() { return [this.track]; }
   getVideoTracks() { return [this.track]; }
-  receive({ width, height, ended }) {
-    if (width) {
+  receive({ width, height, ended, monitor, token }) {
+    if (monitor) {
+      Object.assign(this, { monitor, token });
+      if (this.held) this.done(this);
+    } else if (width) {
       this.size = { width, height };
       this.done(this);
     } else if (ended && chip.media.delete(this.number)) {
       this.fail(new Error(ended));
-      this.track.onended?.();
+      this.track.onended?.(ended);
     }
   }
 }
@@ -472,7 +478,7 @@ async function offer({ id, epoch }) {
     for (const e of held.values()) {
       inject(e.t === 'key' || e.t === 'touch' || e.t === 'pen' ? { ...e, down: false } : { ...e, t: 'up' });
       if (e.t === 'touch') slots.delete(e.i);
-      if (e.t === 'pen') inject({ t: 'penaway' });
+      if (e.t === 'pen') inject({ t: 'penaway', screen: e.screen });
     }
     held.clear();
   };
@@ -498,7 +504,7 @@ async function offer({ id, epoch }) {
     if (message.t === 'config') {
       peer.config = message;
       retune(id);
-      sizes.set(id, `${message.width | 0}x${message.height | 0}`);
+      if (measured(id, message)) mine.get(id)?.resize?.();
       return;
     }
     if (!settings(id)[message.t === 'key' || message.t === 'text' ? 'keyboard' : 'pointer']) return;
@@ -533,6 +539,117 @@ async function offer({ id, epoch }) {
   await pc.setLocalDescription();
   await gathered(pc);
   if (peers.get(id) === peer && pc.localDescription) await post('/offer', { to: id, offer: peer.offer, sdp: pc.localDescription.sdp });
+}
+
+// ---- a device as a monitor of its own, made when it connects and gone when it leaves ----
+const mine = new Map();  // device id -> its monitor. Its picture is in `own`, once somebody films it.
+const making = new Set();  // devices whose monitor is on its way
+let present = new Set();  // devices that were connected when we last looked
+// The guest tells what its screen is like when it joins, and later when that changes.
+function measured(id, { width, height, fps, zoom }) {
+  const before = settings(id), between = (low, value, high) => Math.min(high, Math.max(low, value || 0));
+  const size = `${[width, height].map(n => between(320, n & ~1, 7680)).join('x')}@${between(60, Math.round(fps), 240)}`;
+  zoom = between(1, zoom, 3);
+  if (size === before.size && zoom === before.zoom) return false;
+  remember(id, { size, zoom });
+  return true;
+}
+const measure = id => {
+  const [width, height, fps] = settings(id).size.split(/[x@]/).map(Number);
+  return { width, height, fps };
+};
+// What finds its place on the desktop, for the mouse. The browser asks for permission, once.
+function findScreens() {
+  for (const monitor of mine.values())
+    monitor.screen ||= details?.screens.find(s => monitor.name && s.label.includes(monitor.name))
+      || details?.screens.find(s => !monitor.before.has(s));
+}
+const touchscreen = async monitor => {  // without it, touch goes to the monitor that KDE picks
+  monitor.touch = !!monitor.name && (await post('/admin', { action: 'touchscreen', screen: monitor.name, on: true })).ok;
+};
+
+async function makeMonitor(id, held) {
+  const device = devices.find(d => d.id === id);
+  if (!settings(id).size) {
+    const [width, height, fps, zoom] = (device?.screen || '1920 1080 60 1').split(' ').map(Number);
+    measured(id, { width, height, fps, zoom });
+  }
+  const before = new Set(details?.screens);
+  if (!/^(kde|krfb)$/.test(config.virtual) || !chip.socket) {
+    if (!await admin({ action: 'monitor', size: `${measure(id).width}x${measure(id).height}`, for: id })) return null;
+    return { before, remove: () => post('/admin', { action: 'unmonitor', for: id }) };
+  }
+  const { token, zoom } = settings(id), name = device?.name || '';
+  if (!token) say(t('host.allowMonitor'));
+  const media = new ChipMedia($('sound').checked, { guest: id, name, token, zoom, ...measure(id) }, held), [track] = media.getTracks();
+  track.onended = why => {  // refused, or ended in the desktop's own menu, or sender.py is gone
+    if (why !== 'closed') remember(id, { extend: false });
+    retract(id);
+  };
+  await media.started;
+  remember(id, { token: media.token || '' });
+  return { before, name: media.monitor, media: held ? null : media, remove: track.stop,
+    resize: () => {
+      // KDE sends no more pictures once their size has changed. sender.py then starts to film again, but the browser
+      // needs a click for that, so its monitor keeps its size until it is made again.
+      if (!held || !own.has(id)) order({ do: 'size', media: media.number, size: measure(id) });
+    } };
+}
+
+async function extend(id) {
+  if (making.has(id) || own.has(id)) return;
+  making.add(id);
+  render();
+  const clicked = () => navigator.userActivation.isActive;
+  try {
+    if (config.sender) await startChip();
+    // Only the browser has to ask which screen to film, and it only may after a click.
+    const held = !/^(kde|krfb)$/.test(config.virtual) || $('encoder').value === 'browser' || !encoderFor(id);
+    if (held && !clicked()) return;
+    if (clicked() || (await navigator.permissions.query({ name: 'window-management' })).state === 'granted') await listScreens().catch(console.error);
+    if (!mine.has(id)) {
+      const monitor = await makeMonitor(id, held);
+      if (!monitor) return;
+      mine.set(id, monitor);
+      findScreens();
+      touchscreen(monitor);
+    }
+    if (!present.has(id) || !settings(id).extend) return retract(id);  // it left meanwhile
+    let { media } = mine.get(id);
+    if (!media) {
+      if (!clicked()) return say(t('host.pickAgain'));
+      say(t('host.pickMonitor'));
+      media = await capture();
+      if (!media || !mine.has(id)) {
+        end(media);
+        return retract(id);
+      }
+      media.getVideoTracks()[0].onended = () => retract(id);
+    }
+    reshare(() => own.set(id, media));
+  } catch (error) {
+    say(t('host.cannotShare', { error: error.message }));
+  } finally {
+    making.delete(id);
+    render();
+  }
+}
+
+function retract(id) {
+  const monitor = mine.get(id);
+  if (!monitor) return render();
+  mine.delete(id);
+  if (own.has(id)) unshare(id);
+  if (monitor.touch) post('/admin', { action: 'touchscreen', screen: monitor.name, on: false });
+  monitor.remove();
+  render();
+}
+
+function follow() {
+  const before = present;
+  present = new Set(devices.filter(d => d.state === 'connected').map(d => d.id));
+  for (const id of [...mine.keys()]) if (!present.has(id)) retract(id);
+  for (const id of present) if (!before.has(id) && settings(id).extend && canExtend()) extend(id);
 }
 
 // Make the video connections match what the server says.
@@ -579,15 +696,12 @@ function deviceSettings(device) {
   const screens = [['', t('dev.asScreen')],
     ...(details?.screens || []).map((screen, i) => [i, screen.label || t('dev.screenN', { n: i + 1 })])];
   return element('fieldset', {},
-    element('div', { className: 'row' },
+    ...(s.extend ? [] : [element('div', { className: 'row' },
       element('button', { textContent: t(own.has(id) ? 'dev.changeScreen' : 'dev.shareOther'),
         onclick: () => shareWith(id) }),
-      ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []),
-      ...(canExtend() && sizes.has(id) ? [element('button', {
-        textContent: t('dev.addMonitor', { size: sizes.get(id) }),
-        onclick: () => admin({ action: 'monitor', size: sizes.get(id) }) })] : [])),
+      ...(own.has(id) ? [element('button', { textContent: t('dev.useMain'), onclick: () => unshare(id) })] : []))]),
     ...permissions(id),
-    field(t('host.landsOn'), select('screen', screens, String)),
+    ...(s.extend ? [] : [field(t('host.landsOn'), select('screen', screens, String))]),
     field(t('dev.fps'), number('fps', 5, 240)), field(t('dev.mbps'), number('mbps', 1, 100)),
     element('h2', { textContent: t('dev.wall') }),
     field(t('host.wall'), select('wall', [1, 2, 3, 4].map(n => [n, n]))),
@@ -598,8 +712,23 @@ function deviceSettings(device) {
     field(t('dev.flip'), check('flip')));
 }
 
+function extendField({ id, state }) {
+  const { extend: on } = settings(id), wanting = on && state === 'connected' && !own.has(id);
+  return element('p', { className: 'field' },
+    element('span', { className: 'text' }, element('label', { textContent: t('dev.extend'), htmlFor: 'extend-' + id }),
+      element('small', { className: 'muted', textContent: t('dev.extendHint') })),
+    element('span', { className: 'row' },
+      ...(wanting ? [element('button', { className: 'primary', textContent: t('dev.startMonitor'), disabled: making.has(id), onclick: () => extend(id) })] : []),
+      element('input', { type: 'checkbox', id: 'extend-' + id, checked: on, onchange: ({ target }) => {
+        change(id, { extend: target.checked });
+        if (!target.checked) return retract(id);
+        if (own.has(id)) unshare(id);
+        if (present.has(id)) extend(id);
+      } })));
+}
+
 function render() {
-  const next = JSON.stringify([devices.map(d => [d.id, d.name, d.state, d.paired, d.ip, own.has(d.id), sizes.get(d.id)]),
+  const next = JSON.stringify([devices.map(d => [d.id, d.name, d.state, d.paired, d.ip, own.has(d.id), making.has(d.id), settings(d.id).extend]),
     details?.screens.length, own.has('wall' + $('which').value), $('which').value, config.virtual]);
   if (next === shown) return;  // rebuilding would take keyboard focus away
   shown = next;
@@ -621,6 +750,7 @@ function render() {
       return button;
     });
     const item = element('li', {}, element('div', { className: 'row' }, label, ...buttons));
+    if (canExtend() && (device.paired || device.state === 'pending')) item.append(extendField(device));
     if (device.state === 'pending') item.append(element('fieldset', {}, ...permissions(device.id)));
     if (device.paired) {
       const panel = element('details', { open: open.has(device.id) },
@@ -687,6 +817,7 @@ async function watch() {
       $('virtual').hidden = !canExtend();
       $('driver').hidden = config.virtual !== 'driver';
       showAddresses(addresses);
+      follow();
       render();
       reconcile();
     } catch (error) {
@@ -761,6 +892,7 @@ const preview = () => {
 $('peek').ontoggle = preview;
 
 function stop() {
+  [...mine.keys()].forEach(retract);
   end(stream);
   own.forEach(end);
   reshare(() => { own.clear(); stream = null; });
@@ -779,13 +911,19 @@ $('share').onclick = async () => {
 
 $('list').onclick = async () => {
   if (!window.getScreenDetails) return say(t('host.noList'));
-  try {
-    details = await window.getScreenDetails();
-  } catch (error) {
-    return say(t('host.listFailed', { error: error.message }));
-  }
+  await listScreens().catch(error => say(t('host.listFailed', { error: error.message })));
+};
+async function listScreens() {
+  details ||= await window.getScreenDetails();
+  details.onscreenschange = showScreens;
+  showScreens();
+}
+function showScreens() {
+  findScreens();
+  const choice = $('screen').value;
   $('screen').replaceChildren(new Option(t('host.wholeDesktop'), ''), ...details.screens.map((s, i) =>
     new Option(`${s.label || t('dev.screenN', { n: i + 1 })} (${s.width}×${s.height} @ ${s.left},${s.top})`, i)));
+  $('screen').value = choice < details.screens.length ? choice : '';
   render();
 };
 
@@ -860,6 +998,7 @@ for (const button of document.querySelectorAll('[data-admin]'))
     if (!await admin({ action: button.dataset.admin }) || button.dataset.admin !== 'input') return;
     $('allow').hidden = true;
     $('input').textContent = t('input.on');
+    mine.forEach(touchscreen);
   };
 
 watch();

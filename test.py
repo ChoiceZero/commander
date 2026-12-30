@@ -108,6 +108,9 @@ def inject(*events, key=None, host=None, end=True):
             size = bytes([0x80 | len(data)]) if len(data) < 126 else b"\xfe" + len(data).to_bytes(2, "big")
             sock.sendall(b"\x81" + size + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data)))
         if not end:
+            deadline = time.monotonic() + 5  # Windows drops what the server has not read yet
+            while not srv.backend.events and time.monotonic() < deadline:
+                time.sleep(0.01)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
             return status  # leaving resets the connection
         sock.sendall(b"\x88\x80" + bytes(4))  # close
@@ -191,14 +194,40 @@ else:  # the added extension comes after the others, and the picture stays whole
         (mine / f"{name}.json").write_text(text)
     sender.load([sender.SHIPPED, mine])
     assert [(e["id"], e["own"]) for e in said[0]] == [
-        ("intel-vp8.json", False), ("processor-vp8.json", True), ("vp8-commander.json", False),
+        ("chip-av1.json", False), ("chip-vp9.json", False), ("intel-vp8.json", False), ("processor-vp8.json", True), ("vp8-commander.json", False),
         ("empty.json", True), ("other.json", True), ("unnamed.json", True)]
-    assert all(e["error"] for e in said[0][1:2] + said[0][3:])
-    assert bool(said[0][2]["error"]) != any(path.exists() for path in sender.OWN), said[0][2]["error"]
+    assert all(e["error"] for e in said[0][3:4] + said[0][5:])
+    assert bool(said[0][4]["error"]) != any(path.exists() for path in sender.OWN), said[0][4]["error"]
     before = dict(sender.encoders)
     (mine / "empty.json").unlink()
     sender.load([sender.SHIPPED, mine])
-    assert len(said[1]) == 5 and all(before[name] is encoder for name, encoder in sender.encoders.items())  # not tested again
+    assert len(said[1]) == 7 and all(before[name] is encoder for name, encoder in sender.encoders.items())  # not tested again
+    # chips differ in the name of their encoder, and the first that works counts
+    (mine / "either.json").write_text(json.dumps({"codec": "VP8", "encoder": ["nothing name=encoder", "vp8enc name=encoder"],
+                                                  "format": "I420", "bitrate": "target-bitrate", "unit": 1}))
+    sender.load([mine])
+    assert sender.encoders["either.json"].error is None, sender.encoders["either.json"].error
+    assert sender.encoders["either.json"].about["encoder"].startswith("vp8enc")
+    assert sender.Gst.ElementFactory.make("commanderav1pay")
+    # AV1 packets put together again are the picture, without its first mark, which must not be sent
+    def size(n):
+        return bytes([n & 127 | 128, n >> 7]) if n > 127 else bytes([n])
+
+    for lengths in ((11, 5000), (11, 1186), (1183, 2, 1185), (1, 1200, 9000), (3,)):
+        parts = [bytes([(1 if i == 0 else 6) << 3]) + os.urandom(n) for i, n in enumerate(lengths)]
+        picture = b"\x12\0" + b"".join(bytes([part[0] | 2]) + size(len(part) - 1) + part[1:] for part in parts)
+        packets, again = sender.av1_packets(picture, 1188), []
+        for i, packet in enumerate(packets):
+            assert len(packet) <= 1188 and bool(packet[0] & 8) == (i == 0) and bool(packet[0] & 128) == (i > 0 and bool(packets[i - 1][0] & 64))
+            at, begins = 1, not packet[0] & 128
+            while at < len(packet):
+                count, at = packet[at] & 127, at + 1
+                if packet[at - 1] > 127:
+                    count, at = count | packet[at] << 7, at + 1
+                again += [b""] if begins else []
+                again[-1] += packet[at:at + count]
+                at, begins = at + count, True
+        assert again == parts and not packets[-1][0] & 64
     # guests that want the same picture share an encoder, except one with a much slower network
     class Feed:
         def __init__(self, media, _kind, wish):
@@ -232,8 +261,19 @@ else:  # the added extension comes after the others, and the picture stays whole
     for ago, count in ((.1, 0), (.25, 1)):
         feed.last = time.monotonic() - ago
         assert feed.refine() and len(shown) == count
+    # an encoder may count the time from 1000 hours on, as NVIDIA's does: pictures are as old as they are all the same
+    offset, segment, ages = 3_600_000 * sender.Gst.SECOND, sender.Gst.Segment.new(), []
+    segment.init(sender.Gst.Format.TIME)
+    segment.start = offset
+    picture = sender.Gst.Buffer.new_wrapped(b"x")
+    picture.pts = offset + 5
+    sink = types.SimpleNamespace(emit=lambda _: sender.Gst.Sample.new(picture, None, segment, None))
+    vars(feed).update(lock=threading.Lock(), pipeline=1, backlog=0, time=lambda: 12,
+                      peers=[types.SimpleNamespace(take=lambda _sample, _picture, age, _whole: ages.append(age))])
+    feed.compressed(sink)
+    assert ages == [7]
     # whatever goes wrong at the start, the page gets an answer and nothing is left
-    real_media, sender.Media = sender.Media, lambda _number: 1 / 0
+    real_media, sender.Media = sender.Media, lambda *_: 1 / 0
     said, sender.tell = [], lambda **message: said.append(message)
     sender.handle({"do": "share", "media": 1})
     assert said.pop() == {"media": 1, "ended": "division by zero"} and not sender.medias
@@ -245,7 +285,7 @@ else:  # the added extension comes after the others, and the picture stays whole
         sender.handle({"do": "offer", "media": 1, "peer": 2, "sound": False, "encoder": "bad"})
         assert said[-1]["state"] == "failed" and said[-1]["error"] and not sender.peers
 for file in Path("encoders").glob("*.json"):  # what comes with Commander must be free of royalties
-    assert json.loads(file.read_text())["codec"] == "VP8", file
+    assert json.loads(file.read_text())["codec"] in ("VP8", "VP9", "AV1"), file
 
 # Commander's own encoder: a decoder that somebody else wrote shows exactly the pixels it thinks it sent
 library = Path("rust/target/release/libcommander_vp8.so")
@@ -311,8 +351,8 @@ assert hashlib.sha256(drawn.encode()).hexdigest() == "bcdd1ced9ab1a79c0ee60cf341
 assert call("/devices?since=-1", key=srv.host_key)[1]["addresses"] == srv.addresses()
 
 # a new device waits for Accept and can do nothing for itself
-status, joined = call("/join", {"pin": srv.pin, "name": "Phone"})
-assert status == 200
+status, joined = call("/join", {"pin": srv.pin, "name": "Phone", "screen": "2400 1080 60 1.5" + "x" * 99})
+assert status == 200 and devices()[0]["screen"] == "2400 1080 60 1.5" + "x" * 24
 key = joined["key"]
 assert event(key) == {"state": "pending"}
 assert guest("connect", key) == 409
@@ -348,6 +388,11 @@ srv.backend.events.clear()
 finger = {"t": "touch", "i": 1, "x": 2, "y": 0.5, "down": True}
 assert inject(finger, {**finger, "t": "slide", "i": 9}, {**finger, "i": 10}, {**finger, "i": -1}) == 101
 assert srv.backend.events == [("touch", 1, 1.0, 0.5, True), ("touch", 9, 1.0, 0.5, None), ("lift",)]
+# a guest that is a monitor of its own has a touchscreen of its own, and without one its touch goes nowhere
+srv.backend.events.clear()
+srv.backend.screens = {"two": FakeInput()}
+assert inject({**finger, "screen": "two"}, {**finger, "screen": "gone"}) == 101
+assert srv.backend.screens["two"].events == [("touch", 1, 1.0, 0.5, True)] and srv.backend.events == [("lift",)]
 
 
 class Frames(inputs.Touches):
@@ -489,7 +534,7 @@ admin = lambda action, **more: call("/admin", {"action": action, **more}, srv.ho
 state = lambda: call("/devices?since=-1", key=srv.host_key)[1]
 assert call("/admin", {"action": "stop"})[0] == 403 and srv.on
 removed = []
-srv.monitors.append(monitors.Undo(removed.append, 1))
+srv.monitors.append((1, None, monitors.Undo(removed.append, 1)))
 key, old = call("/join", {"token": token})[1]["key"], srv.pin
 assert event(key)["state"] == "connected"
 answer = []
@@ -526,6 +571,13 @@ both = [threading.Thread(target=admin, args=("start",)) for _ in range(2)]
 assert srv.on and len(srv.monitors) == 1
 srv.extend, removed[:] = ["800x600", "800x600"], []
 assert admin("stop") == 200 and admin("start") == 409 and not srv.on and removed == [1, 1] and not srv.monitors
+assert admin("start") == 409
+monitors.start, srv.extend, removed[:] = lambda size, number: monitors.Undo(removed.append, (size, number)), [], []
+assert admin("start") == 200  # each device's own monitor goes with it, the others stay
+assert [admin("monitor", size=f"{n}00x600", **more) for n, more in ((8, {"for": "a"}), (9, {}), (7, {"for": "b"}))] == [200] * 3
+assert admin("unmonitor", **{"for": "a"}) == 200 and removed == [("800x600", 1)] and len(srv.monitors) == 2
+assert admin("monitor", size="600x600") == admin("stop") == 200 and removed[1:] == [("600x600", 4), ("700x600", 3), ("900x600", 2)]
+assert admin("touchscreen", screen="x", on=True) == 409  # this computer has none
 srv.stopping = True  # nothing is added behind the back of the final clean-up
 assert not srv.add_monitor("800x600") and not srv.monitors
 srv.stopping = False
@@ -603,7 +655,7 @@ else:
         os.environ.pop("WAYLAND_DISPLAY") if real_place is None else os.environ.update(WAYLAND_DISPLAY=real_place)
 
 # the pen: pressure and tilt, a floor under the pressure so that a light touch counts, and nothing left behind
-class Paper(inputs.UInput):
+class Paper(inputs.Screen):
     def __init__(self):
         inputs.Touches.__init__(self)
         self.stylus, self.seen = "pen", []
@@ -1116,7 +1168,7 @@ def check_outside(kind, token):
     assert event(key) == {"state": "pending"} and guest("connect", key) == 409
     [device] = devices()
     assert device == {"id": device["id"], "name": "Phone ñ", "ip": device["ip"], "state": "pending", "epoch": 0, "answer": None,
-                      "paired": False, "once": False}
+                      "paired": False, "once": False, "screen": ""}
     assert call("/control", {"action": "accept", "id": device["id"]}, key)[0] == 403
     assert control("connect", device["id"]) == control("accept", "x") == 409 and control("accept", device["id"]) == 200
     accepted = event(key)

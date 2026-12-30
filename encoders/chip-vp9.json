@@ -1,0 +1,10 @@
+{
+ "name": "VP9 (graphics chip)",
+ "codec": "VP9",
+ "encoder": [
+  "vavp9enc name=encoder rate-control=cbr target-usage=7 key-int-max=1024 gf-group-size=1 ref-frames=1 hierarchical-level=1",
+  "vavp9lpenc name=encoder rate-control=cbr target-usage=7 key-int-max=1024 gf-group-size=1 ref-frames=1 hierarchical-level=1"
+ ],
+ "graphics_memory": true,
+ "buffer": "cpb-size"
+}

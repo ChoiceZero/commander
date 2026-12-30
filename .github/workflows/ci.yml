@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false # show every platform's result
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
     env:
       RUST: 1 # both servers are tested, not only the Python one
     steps:
@@ -31,6 +31,9 @@ jobs:
       - name: Install Tk and rpmbuild
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm ffmpeg
+      - name: Find clang, which a Rust package needs here
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        run: echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
       - name: Lint, test and build the server
         working-directory: rust
         run: |
@@ -40,6 +43,12 @@ jobs:
         shell: bash
       - name: Test
         run: python test.py
+      - name: Test the encoders on a computer without a graphics chip
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y python3-gi gstreamer1.0-nice gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0
+          /usr/bin/python3 -c 'import sender; assert sender.Gst.ElementFactory.find("webrtcbin")'
+          /usr/bin/python3 test.py
       - name: Build the standalone apps and start them
         shell: bash
         run: |

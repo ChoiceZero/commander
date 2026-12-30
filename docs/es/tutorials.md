@@ -13,10 +13,10 @@
 6. Abre **Menú**, luego **Teclado**, y escribe. El texto aparece en el ordenador.
 
 ## Tener un monitor extra real
-1. En KDE, instala `krfb`. En Windows, pulsa **Configurar monitores virtuales** en la aplicación anfitriona e instala el controlador.
-2. En la aplicación anfitriona, en **Pantalla**, pulsa **Añadir monitor virtual**. El sistema gana una pantalla nueva.
+1. En Windows, pulsa **Configurar monitores virtuales** en la aplicación anfitriona e instala el controlador.
+2. En la aplicación anfitriona, en **Dispositivos**, activa **Monitor propio** junto a tu dispositivo. El sistema gana una pantalla nueva de su tamaño.
 3. Colócala en **Ajustes de pantalla**.
-4. Pulsa **Compartir pantalla** y elige el monitor nuevo. Arrastra una ventana hasta él y aparecerá en tu dispositivo.
+4. Si el navegador pregunta qué compartir, elige el monitor nuevo. Arrastra una ventana hasta él y aparecerá en tu dispositivo.
 
 ## Montar un videowall
 1. Conecta dos o más dispositivos y colócalos como una sola imagen grande.

@@ -1,0 +1,10 @@
+{
+ "name": "AV1 (graphics chip)",
+ "codec": "AV1",
+ "encoder": [
+  "vaav1enc name=encoder rate-control=cbr target-usage=7 key-int-max=1024 gf-group-size=1 ref-frames=1 hierarchical-level=1",
+  "vaav1lpenc name=encoder rate-control=cbr target-usage=7 key-int-max=1024 gf-group-size=1 ref-frames=1 hierarchical-level=1"
+ ],
+ "graphics_memory": true,
+ "buffer": "cpb-size"
+}

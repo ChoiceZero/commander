@@ -42,12 +42,18 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 - **Fotogramas** va de 5 a 240. **Como esta pantalla** sigue al dispositivo. En la aplicación anfitriona, **Fotogramas**, en **Pantalla**, fija el máximo para todos, y cada dispositivo tiene además sus propios máximos de fotogramas y calidad. Si la imagen va a tirones, elige 60 o menos.
 
 ## Comprimir en el chip gráfico
-En Linux con KDE, GNOME u otro escritorio Wayland, un chip Intel puede comprimir la imagen. Así el procesador trabaja mucho menos y la imagen es más nítida. El retardo queda más o menos igual.
+En Linux con KDE, GNOME u otro escritorio Wayland, el chip gráfico puede comprimir la imagen. Así el procesador trabaja mucho menos y la imagen es más nítida. El retardo queda más o menos igual.
 
-Hace falta un chip que pueda codificar VP8: procesadores Intel de la 6.ª a la 10.ª generación, más o menos. En Ubuntu 26.04, instala:
+Hace falta un chip que codifique VP8, VP9 o AV1:
+
+- **Intel:** procesadores desde la 7.ª generación, y Arc.
+- **AMD:** Radeon RX 7000 y posteriores, y procesadores con esos gráficos.
+- **NVIDIA y los demás:** no. Comprime el procesador, y todo lo demás funciona igual.
+
+En Ubuntu 26.04, instala esto en cualquier equipo. Solo Intel necesita el último paquete:
 `sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
 
-Vuelve a iniciar Commander. Si funciona, **Codificador**, en **Pantalla**, está en **Automático** y el chip se usa desde la próxima vez que compartas. Entonces no hay vista previa. Los codificadores de Commander solo usan VP8, que no tiene regalías. El controlador de Intel es gratuito, pero algunas de sus partes no son de código abierto. Si falta algo, comprime el navegador, como antes.
+Vuelve a iniciar Commander. Si funciona, **Codificador**, en **Pantalla**, está en **Automático** y el chip se usa desde la próxima vez que compartas. Entonces no hay vista previa. Los codificadores de Commander solo usan VP8, VP9 y AV1, cuyos creadores no piden regalías. El controlador de Intel es gratuito, pero algunas de sus partes no son de código abierto. Si falta algo, comprime el navegador, como antes.
 
 ## Usar tu propio codificador
 En los mismos escritorios Linux puedes elegir qué comprime la imagen en **Pantalla**, **Codificador**, y añadir codificadores propios. **Añadir el tuyo…** abre la carpeta `~/.commander/encoders`. Cada archivo que termina en `.json` describe un codificador de GStreamer:
@@ -62,7 +68,7 @@ En los mismos escritorios Linux puedes elegir qué comprime la imagen en **Panta
 }
 ```
 
-- `codec`: `VP8`, `VP9`, `AV1` o `H264`. AV1 necesita además `rtpav1pay` de GStreamer.
+- `codec`: `VP8`, `VP9`, `AV1` o `H264`.
 - `encoder`: los elementos de GStreamer, como los recibe `gst-launch-1.0`. El que comprime necesita `name=encoder`. Ponlo con tasa constante y sin retardo, con el menor número posible de imágenes completas.
 - `format`: el tipo de imagen que acepta. Si falta, `NV12`.
 - `bitrate`: el ajuste que Commander cambia según la red. Si falta, `bitrate`. `unit` dice en cuántos bits por segundo cuenta. Si falta, 1000.
@@ -71,12 +77,26 @@ En los mismos escritorios Linux puedes elegir qué comprime la imagen en **Panta
 
 Vuelve a la app del host: prueba enseguida los archivos nuevos y dice qué falla si uno no funciona. Puedes cambiar de codificador mientras compartes. Un dispositivo que no puede mostrar el formato recibe VP8. Un archivo con el mismo nombre que uno de Commander, como `intel-vp8.json`, lo sustituye.
 
-**VP8 (Commander, experimental)**, en la misma lista, es un codificador escrito para Commander y pensado para escritorios: lo que está quieto casi no cuesta nada, y lo que se desplaza o se arrastra sigue nítido con una tasa baja. Trabaja en el procesador, así que no necesita un chip especial, pero lo usa más que un chip Intel. Para películas y juegos, el chip es mejor opción. Automático nunca lo elige.
+**NVIDIA:** su codificador (NVENC) no viene con Commander, pero puedes aportarlo. Funciona con NVIDIA sola y junto a otro chip gráfico. Hacen falta el controlador propio de NVIDIA con su biblioteca de codificación, en Ubuntu `libnvidia-encode-` y el número de tu controlador, y los paquetes de arriba. Guarda esto como `nvidia-h264.json` en esa carpeta y elígelo en **Codificador**, porque Automático nunca lo hace:
+```
+{
+ "name": "H.264 (NVIDIA)",
+ "codec": "H264",
+ "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
+ "format": "NV12",
+ "plain_format": "BGRx",
+ "buffer": "vbv-buffer-size"
+}
+```
+
+**VP8 (Commander, experimental)**, en la misma lista, es un codificador escrito para Commander y pensado para escritorios: lo que está quieto casi no cuesta nada, y lo que se desplaza o se arrastra sigue nítido con una tasa baja. Trabaja en el procesador, así que no necesita un chip especial, pero lo usa más que un chip gráfico. Para películas y juegos, el chip es mejor opción. Automático nunca lo elige.
 
 Un archivo de codificador puede hacer todo lo que puede GStreamer, también leer y escribir tus archivos, así que usa solo los que sean de confianza. H.264 puede costar licencias. Commander no trae ningún codificador para él: te toca a ti comprobar si puedes usar el tuyo.
 
 ## Ampliar en vez de duplicar
-Pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor.
+Activa **Monitor propio** junto al dispositivo. El ordenador gana un monitor del tamaño de ese dispositivo, que aparece cuando se conecta y desaparece cuando se va. Desactívalo para volver a duplicar. En KDE, marca la opción de restaurar cuando el escritorio pregunte y solo lo hará una vez. Si es el navegador el que captura la pantalla, pregunta cada vez qué monitor mostrar: pulsa **Iniciar su monitor**.
+
+Para añadir tú un monitor: pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor.
 - **KDE:** instala antes `krfb`.
 - **GNOME, Sway y Hyprland:** en la mayoría de los sistemas no hay que instalar nada.
 - **Windows:** la primera vez, pulsa **Configurar monitores virtuales**. Descarga de GitHub el instalador del proyecto Virtual Display Driver y lo abre. Instala allí el controlador y vuelve a la aplicación anfitriona.

@@ -47,6 +47,7 @@ pub struct Session {
     pub state: &'static str,
     pub mail: Arc<Mail>,
     pub seen: Instant,
+    pub screen: String, // its size, for a monitor of its own
     pub client_ip: Ipv4Addr,
     pub server_ip: Ipv4Addr,
     pub phone_port: Option<u16>, // through a cable
@@ -86,7 +87,7 @@ pub struct Server {
     pub state: Mutex<State>,
     pub changed: Condvar,
     pub input_status: String,
-    pub monitors: Mutex<Vec<Monitor>>,
+    pub monitors: Mutex<Vec<(usize, Option<String>, Monitor)>>, // its number, and the device it is for
     pub power: Mutex<()>, // one start or stop at a time, so that monitors are not added twice
     pub audio: Mutex<Option<String>>, // the sound server's module
     pub quit: Mutex<Sender<()>>,
@@ -224,7 +225,7 @@ impl Server {
     }
 
     pub fn add_extended(&self) -> Result<(), String> {
-        if self.settings.extend.iter().all(|size| self.add_monitor(size)) {
+        if self.settings.extend.iter().all(|size| self.add_monitor(size, None)) {
             return Ok(());
         }
         self.clean_up();
@@ -246,23 +247,33 @@ impl Server {
         });
     }
 
-    pub fn add_monitor(&self, size: &str) -> bool {
+    pub fn add_monitor(&self, size: &str, owner: Option<&str>) -> bool {
         if lock(&self.state).stopping { // nobody would remove it
             return false;
         }
         let mut monitors = lock(&self.monitors);
-        let monitor = monitors::start(size, monitors.len() + 1);
+        let number = monitors.iter().map(|monitor| monitor.0).max().unwrap_or(0) + 1;
+        let monitor = monitors::start(size, number);
         let made = monitor.is_some();
-        monitors.extend(monitor);
+        monitors.extend(monitor.map(|monitor| (number, owner.map(str::to_string), monitor)));
         made
+    }
+
+    /// Those for this device, or all of them.
+    pub fn remove_monitors(&self, owner: Option<&str>) {
+        let mut monitors = lock(&self.monitors);
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *monitors).into_iter()
+            .partition(|monitor| owner.is_none() || monitor.1.as_deref() == owner);
+        *monitors = kept;
+        drop(monitors);
+        gone.into_iter().rev().for_each(|monitor| monitor.2.remove());
     }
 
     /// Give back what this added to the system.
     pub fn clean_up(&self) {
         let cable = lock(&self.state).cable.clone();
         cable.turn(false);
-        let monitors = std::mem::take(&mut *lock(&self.monitors));
-        monitors.into_iter().rev().for_each(Monitor::remove);
+        self.remove_monitors(None);
         if let Some(module) = lock(&self.audio).take() {
             let _ = system::run(&["pactl", "unload-module", &module], 5);
         }
@@ -332,7 +343,7 @@ impl Server {
         }
         let live = state.sessions.iter().filter(|session| !["rejected", "forgotten"].contains(&session.state));
         let mut all: Vec<Value> = live.map(|s| json!({
-            "id": s.id, "name": s.name, "ip": s.client_ip.to_string(), "state": s.state, "epoch": s.epoch, "answer": s.answer,
+            "id": s.id, "name": s.name, "screen": s.screen, "ip": s.client_ip.to_string(), "state": s.state, "epoch": s.epoch, "answer": s.answer,
             "paired": state.paired(&s.id), "once": state.once(&s.id),
         })).collect();
         for device in &state.devices {
@@ -389,6 +400,7 @@ impl Server {
         state.sessions.push(Session {
             key: key.clone(), id: id.clone(), name, state: next, mail: Arc::default(), seen: Instant::now(),
             client_ip: if ip.is_loopback() { lan } else { ip }, server_ip, phone_port, epoch: 0, answer: Value::Null, pass: None,
+            screen: data["screen"].as_str().unwrap_or_default().chars().take(40).collect(),
         });
         state.set(&id, next, json!({}));
         (200, json!({"key": key}))

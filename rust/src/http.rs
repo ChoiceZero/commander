@@ -568,10 +568,17 @@ fn admin(server: &Arc<Server>, data: &Value) -> Option<(u16, Value)> {
                 return refuse("err.krfb");
             }
             let _power = lock(&server.power);
-            if !lock(&server.state).on || !server.add_monitor(data["size"].as_str()?) {
+            if !lock(&server.state).on || !server.add_monitor(data["size"].as_str()?, data["for"].as_str()) {
                 return refuse("err.monitor");
             }
         }
+        "unmonitor" => {
+            let _power = lock(&server.power);
+            server.remove_monitors(Some(data["for"].as_str()?));
+        }
+        "touchscreen" => if !input::own_screen(data["screen"].as_str()?, on()?) { // KDE: one that only touches this monitor
+            return refuse("err.input");
+        },
         "audio" => {
             let _power = lock(&server.power);
             let up = { let state = lock(&server.state); state.on && !state.stopping };

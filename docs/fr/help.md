@@ -42,12 +42,18 @@ Quand le clavier à l’écran est ouvert, une barre en haut propose Esc, Tab, C
 - **Images/s** va de 5 à 240. **Comme cet écran** suit l’appareil. Dans l’application hôte, **Images/s**, sous **Écran**, fixe le maximum pour tous, et chaque appareil a aussi ses propres maximums d’images/s et de qualité. Si l’image saccade, choisissez 60 ou moins.
 
 ## Compresser avec la puce graphique
-Sous Linux avec KDE, GNOME ou un autre bureau Wayland, une puce Intel peut compresser l’image. Le processeur a alors bien moins de travail et l’image est plus nette. Le délai reste à peu près le même.
+Sous Linux avec KDE, GNOME ou un autre bureau Wayland, la puce graphique peut compresser l’image. Le processeur a alors bien moins de travail et l’image est plus nette. Le délai reste à peu près le même.
 
-Il faut une puce capable d’encoder en VP8 : processeurs Intel de la 6e à la 10e génération environ. Sous Ubuntu 26.04, installez :
+Il faut une puce qui encode en VP8, VP9 ou AV1 :
+
+- **Intel :** processeurs à partir de la 7e génération, et Arc.
+- **AMD :** Radeon RX 7000 et plus récentes, et processeurs dotés de ces graphismes.
+- **NVIDIA et les autres :** non. Le processeur compresse, et tout le reste fonctionne de la même façon.
+
+Sous Ubuntu 26.04, installez ceci sur n’importe quel ordinateur. Seul Intel a besoin du dernier paquet :
 `sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
 
-Relancez Commander. Si tout fonctionne, **Encodeur**, sous **Écran**, est sur **Automatique** et la puce sert dès le prochain partage. Il n’y a alors pas d’aperçu. Les encodeurs de Commander ne produisent que du VP8, libre de redevances. Le pilote Intel est gratuit, mais certaines de ses parties ne sont pas open source. S’il manque quelque chose, le navigateur compresse comme avant.
+Relancez Commander. Si tout fonctionne, **Encodeur**, sous **Écran**, est sur **Automatique** et la puce sert dès le prochain partage. Il n’y a alors pas d’aperçu. Les encodeurs de Commander ne produisent que du VP8, du VP9 et de l’AV1, dont les créateurs ne demandent pas de redevances. Le pilote Intel est gratuit, mais certaines de ses parties ne sont pas open source. S’il manque quelque chose, le navigateur compresse comme avant.
 
 ## Utiliser votre propre encodeur
 Sur les mêmes bureaux Linux, vous pouvez choisir ce qui compresse l’image sous **Écran**, **Encodeur**, et ajouter vos propres encodeurs. **Ajouter le vôtre…** ouvre le dossier `~/.commander/encoders`. Chaque fichier qui se termine par `.json` y décrit un encodeur de GStreamer :
@@ -62,7 +68,7 @@ Sur les mêmes bureaux Linux, vous pouvez choisir ce qui compresse l’image sou
 }
 ```
 
-- `codec` : `VP8`, `VP9`, `AV1` ou `H264`. AV1 demande aussi `rtpav1pay` de GStreamer.
+- `codec` : `VP8`, `VP9`, `AV1` ou `H264`.
 - `encoder` : les éléments GStreamer, comme `gst-launch-1.0` les reçoit. Celui qui compresse a besoin de `name=encoder`. Réglez-le sur un débit constant et sans délai, avec aussi peu d’images complètes que possible.
 - `format` : le type d’image qu’il accepte. Sinon, `NV12`.
 - `bitrate` : le réglage que Commander adapte au réseau. Sinon, `bitrate`. `unit` indique en combien de bits par seconde il compte. Sinon, 1000.
@@ -71,12 +77,26 @@ Sur les mêmes bureaux Linux, vous pouvez choisir ce qui compresse l’image sou
 
 Revenez à l’app de l’hôte : elle essaie aussitôt les nouveaux fichiers et dit ce qui ne va pas si l’un d’eux échoue. Vous pouvez changer d’encodeur pendant le partage. Un appareil qui ne peut pas afficher le format reçoit du VP8. Un fichier du même nom qu’un de ceux de Commander, comme `intel-vp8.json`, le remplace.
 
-**VP8 (Commander, experimental)**, dans la même liste, est un encodeur écrit pour Commander et pensé pour les bureaux : ce qui ne bouge pas ne coûte presque rien, et ce qui défile ou qu’on déplace reste net avec un faible débit. Il travaille sur le processeur : il n’a donc pas besoin d’une puce particulière, mais il l’occupe plus qu’une puce Intel. Pour les films et les jeux, la puce est le meilleur choix. Automatique ne le choisit jamais.
+**NVIDIA :** son encodeur (NVENC) n’est pas fourni avec Commander, mais vous pouvez l’apporter. Il fonctionne avec NVIDIA seule et à côté d’une autre puce graphique. Il faut le pilote de NVIDIA avec sa bibliothèque d’encodage, sous Ubuntu `libnvidia-encode-` suivi du numéro de votre pilote, et les paquets ci-dessus. Enregistrez ceci sous `nvidia-h264.json` dans ce dossier, puis choisissez-le sous **Encodeur**, car Automatique ne le fait jamais :
+```
+{
+ "name": "H.264 (NVIDIA)",
+ "codec": "H264",
+ "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
+ "format": "NV12",
+ "plain_format": "BGRx",
+ "buffer": "vbv-buffer-size"
+}
+```
+
+**VP8 (Commander, experimental)**, dans la même liste, est un encodeur écrit pour Commander et pensé pour les bureaux : ce qui ne bouge pas ne coûte presque rien, et ce qui défile ou qu’on déplace reste net avec un faible débit. Il travaille sur le processeur : il n’a donc pas besoin d’une puce particulière, mais il l’occupe plus qu’une puce graphique. Pour les films et les jeux, la puce est le meilleur choix. Automatique ne le choisit jamais.
 
 Un fichier d’encodeur peut faire tout ce que peut GStreamer, y compris lire et écrire vos fichiers : n’utilisez que ceux de confiance. H.264 peut coûter des licences. Commander n’apporte aucun encodeur pour ce format : à vous de vérifier si vous pouvez utiliser le vôtre.
 
 ## Étendre au lieu de dupliquer
-Cliquez sur **Ajouter un écran virtuel** dans l’application hôte, puis partagez cet écran.
+Activez **Écran indépendant** à côté de l’appareil. L’ordinateur gagne un écran de la taille de cet appareil, qui apparaît quand il se connecte et disparaît quand il part. Désactivez pour dupliquer à nouveau. Sous KDE, cochez l’option de restauration quand le bureau pose la question, et il ne la pose qu’une fois. Si c’est le navigateur qui filme l’écran, il demande à chaque fois quel écran montrer : cliquez sur **Démarrer son écran**.
+
+Pour ajouter un écran vous-même : cliquez sur **Ajouter un écran virtuel** dans l’application hôte, puis partagez cet écran.
 - **KDE :** installez d’abord `krfb`.
 - **GNOME, Sway et Hyprland :** rien à installer sur la plupart des systèmes.
 - **Windows :** la première fois, cliquez sur **Configurer les écrans virtuels**. Le programme d’installation du projet Virtual Display Driver est téléchargé depuis GitHub puis ouvert. Installez-y le pilote, puis revenez à l’application hôte.

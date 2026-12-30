@@ -20,8 +20,9 @@ pub enum Monitor {
     Program(Child),
     /// This command removes it.
     Command(Vec<String>),
-    /// Windows: the driver should have this many.
-    Count(u32),
+    /// Windows: one of the driver's.
+    // shortcut: removing it removes the newest one. Tell them apart once the driver can.
+    Driver,
 }
 
 impl Monitor {
@@ -36,7 +37,7 @@ impl Monitor {
                 wait(&mut child, Duration::from_secs(1));
             }
             Self::Command(command) => drop(run(&command.iter().map(String::as_str).collect::<Vec<_>>(), 5)),
-            Self::Count(count) => drop(tell(&format!("SETDISPLAYCOUNT {count}"))),
+            Self::Driver => drop(count(-1)),
         }
     }
 }
@@ -141,14 +142,20 @@ fn with_size(text: &str, width: &str, height: &str) -> Option<String> {
 
 fn windows(width: &str, height: &str) -> io::Result<Monitor> {
     let text = std::fs::read_to_string(SETTINGS)?;
-    let count = text.split_once("<count>").and_then(|(_, rest)| rest.split('<').next()?.trim().parse::<u32>().ok());
-    let count = count.ok_or(io::Error::other("the driver's settings have no count"))?;
     if let Some(text) = with_size(&text, width, height)
         && let Err(error) = std::fs::write(SETTINGS, text) && error.kind() != io::ErrorKind::PermissionDenied {
         return Err(error); // without permission the monitor still comes, in one of the sizes the driver has
     }
-    tell(&format!("SETDISPLAYCOUNT {}", count + 1))?;
-    Ok(Monitor::Count(count))
+    count(1)?;
+    Ok(Monitor::Driver)
+}
+
+/// The driver keeps in its settings how many monitors it has.
+fn count(change: i32) -> io::Result<()> {
+    let text = std::fs::read_to_string(SETTINGS)?;
+    let now = text.split_once("<count>").and_then(|(_, rest)| rest.split('<').next()?.trim().parse::<i32>().ok());
+    let now = now.ok_or(io::Error::other("the driver's settings have no count"))?;
+    tell(&format!("SETDISPLAYCOUNT {}", (now + change).max(0)))
 }
 
 fn tell(command: &str) -> io::Result<()> {

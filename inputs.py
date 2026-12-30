@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import unicodedata
+from pathlib import Path
 
 # KeyboardEvent.code names, in Linux keycode order starting at 1. Keys up to 88 have the same
 # number as their Windows scan code.
@@ -191,23 +192,19 @@ class Touches:
                 self._pen(before)
 
 
-class UInput(Touches):
-    """Linux: a mouse, a keyboard and a touchscreen through /dev/uinput. Works on X11 and Wayland."""
-    BUTTONS = (0x110, 0x112, 0x111)  # left, middle, right: browser button order
+class Screen(Touches):
+    """Linux: a touchscreen and a pen through /dev/uinput."""
 
-    def __init__(self):
+    def __init__(self, name=""):
         super().__init__()
         self.tracked = 0
         # event types, then key, relative-axis and absolute-axis codes
-        self.pointer = self._create(b"commander pointer", (1, 2, 3), self.BUTTONS, (6, 8), (0, 1))
-        self.keyboard = self._create(b"commander keyboard", (1,), range(1, 128))
         # BTN_TOUCH; X, Y and the multi-touch slot, position and tracking id
-        self.screen = self._create(b"commander touchscreen", (1, 3), (0x14A,), absolute=(0, 1, 0x2F, 0x35, 0x36, 0x39),
+        self.screen = self._create(f"commander touchscreen{name}", (1, 3), (0x14A,), absolute=(0, 1, 0x2F, 0x35, 0x36, 0x39),
                                    direct=True)
         # pen near, tip, side button; X, Y, pressure and tilt
-        self.stylus = self._create(b"commander pen", (1, 3), (0x140, 0x14A, 0x14B), absolute=(0, 1, 0x18, 0x1A, 0x1B),
+        self.stylus = self._create(f"commander pen{name}", (1, 3), (0x140, 0x14A, 0x14B), absolute=(0, 1, 0x18, 0x1A, 0x1B),
                                    direct=True)
-        self.table = None
 
     @staticmethod
     def _create(label, types, keys, relative=(), absolute=(), direct=False):
@@ -226,7 +223,7 @@ class UInput(Touches):
             if axis in (0x1A, 0x1B):  # tilt in degrees, 57 to the radian
                 low, high, resolution = -90, 90, 57
             ioctl(fd, 0x401C5504, struct.pack("H2x6i", axis, 0, low, high, 0, 0, resolution))
-        ioctl(fd, 0x405C5503, struct.pack("4H80sI", 6, 1, 1, 1, label, 0))
+        ioctl(fd, 0x405C5503, struct.pack("4H80sI", 6, 1, 1, 1, label.encode(), 0))
         ioctl(fd, 0x5501)
         return fd
 
@@ -234,17 +231,10 @@ class UInput(Touches):
     def _emit(fd, *events):
         os.write(fd, b"".join(struct.pack("llHHi", 0, 0, *event) for event in (*events, (0, 0, 0))))
 
-    def move(self, x, y):
-        self._emit(self.pointer, (3, 0, round(x * 65535)), (3, 1, round(y * 65535)))
-
-    def button(self, button, down):
-        self._emit(self.pointer, (1, self.BUTTONS[button], int(down)))
-
-    def scroll(self, dx, dy):
-        self._emit(self.pointer, (2, 6, dx), (2, 8, dy))
-
-    def key(self, name, down):
-        self._emit(self.keyboard, (1, KEYCODES[name], int(down)))
+    def close(self):
+        self.lift()
+        os.close(self.screen)
+        os.close(self.stylus)
 
     def _frame(self, slot, phase):
         x, y = (round(v * 65535) for v in self.fingers[slot])
@@ -267,6 +257,62 @@ class UInput(Touches):
         force = round(max(pressure, 0.06) * 65535) if down else 0
         self._emit(self.stylus, (1, 0x140, 1), (3, 0, round(x * 65535)), (3, 1, round(y * 65535)), (3, 0x18, force),
                    (3, 0x1A, tilt_x), (3, 0x1B, tilt_y), (1, 0x14A, int(down)), (1, 0x14B, int(side)))
+
+
+def put_on(device, monitor):
+    """KDE: what this device touches is on that monitor, not on one that KDE picks. Raises OSError if that fails."""
+    from fcntl import ioctl
+    name = ioctl(device, 0x8040552C, bytes(64)).rstrip(b"\0").decode()  # UI_GET_SYSNAME
+    for _ in range(20):  # KDE notices a new device a moment later
+        for event in Path("/sys/class/input", name).glob("event*"):
+            if not subprocess.run(["busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{event.name}",
+                                   "org.kde.KWin.InputDevice", "outputName", "s", monitor], stderr=subprocess.DEVNULL).returncode:
+                return
+        time.sleep(0.1)
+    raise OSError(f"KDE does not know the input device {name}")
+
+
+class UInput(Screen):
+    """Linux: a mouse, a keyboard and a touchscreen through /dev/uinput. Works on X11 and Wayland."""
+    BUTTONS = (0x110, 0x112, 0x111)  # left, middle, right: browser button order
+
+    def __init__(self):
+        super().__init__()
+        self.pointer = self._create("commander pointer", (1, 2, 3), self.BUTTONS, (6, 8), (0, 1))
+        self.keyboard = self._create("commander keyboard", (1,), range(1, 128))
+        self.table = None
+        self.screens = {}  # the name of a guest's own monitor -> what touches only that
+
+    def own_screen(self, monitor, on):
+        old = self.screens.pop(monitor, None)
+        if old:
+            old.close()
+        if on:
+            screen = Screen(" " + monitor[-40:])  # KDE keeps its settings by this name
+            try:
+                put_on(screen.screen, monitor)
+                put_on(screen.stylus, monitor)
+            except OSError:
+                screen.close()
+                raise
+            self.screens[monitor] = screen
+
+    def lift(self):
+        super().lift()
+        for screen in tuple(self.screens.values()):
+            screen.lift()
+
+    def move(self, x, y):
+        self._emit(self.pointer, (3, 0, round(x * 65535)), (3, 1, round(y * 65535)))
+
+    def button(self, button, down):
+        self._emit(self.pointer, (1, self.BUTTONS[button], int(down)))
+
+    def scroll(self, dx, dy):
+        self._emit(self.pointer, (2, 6, dx), (2, 8, dy))
+
+    def key(self, name, down):
+        self._emit(self.keyboard, (1, KEYCODES[name], int(down)))
 
     def text(self, text):
         if self.table is None:
@@ -484,6 +530,8 @@ def apply_input(backend, event, keyboard, held):
         (held.add if down else held.discard)((method, name))
 
     kind = event["t"]
+    if event.get("screen"):  # the touchscreen of a guest's own monitor
+        backend = backend.screens[event["screen"]]
     if kind == "scroll":
         backend.scroll(*(max(-20, min(20, int(event[k]))) for k in ("dx", "dy")))
     elif kind == "key":
