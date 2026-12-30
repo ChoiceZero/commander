@@ -571,6 +571,36 @@ else:
     assert spanish["ñ"] == (39, ()) and spanish["@"] == (3, (100,))
     assert len(list(inputs.keystrokes(spanish, "á"))) == 2  # dead key, then a
     assert list(inputs.keystrokes(spanish, "\U0001F600")) == []
+    assert list(inputs.keystrokes(spanish, "^")) == [spanish["dead_circumflex"], spanish[" "]]
+    assert list(inputs.keystrokes(spanish, "–…")) == list(inputs.keystrokes(spanish, "-..."))
+
+    # a Wayland desktop says itself which one it uses, in pieces of any size
+    if sys.platform == "linux":
+        place, given = Path(tempfile.mkdtemp()) / "wayland", tempfile.TemporaryFile()
+        given.write(b"the keymap\0")
+        given.flush()
+        told = lambda target, what, body=b"": struct.pack("=II", target, (8 + len(body)) << 16 | what) + body
+
+        def desktop():
+            with socket.socket(socket.AF_UNIX) as waiting:
+                waiting.bind(str(place))
+                waiting.listen()
+                ready.set()
+                with waiting.accept()[0] as program:
+                    assert len(program.recv(24, socket.MSG_WAITALL)) == 24
+                    for byte in (told(2, 0, struct.pack("=II", 1, 5) + b"wl_x\0\0\0\0" + struct.pack("=I", 1))
+                                 + told(2, 0, struct.pack("=II", 7, 8) + b"wl_seat\0" + struct.pack("=I", 9)) + told(3, 0, bytes(4))):
+                        program.send(bytes([byte]))
+                    assert program.recv(56, socket.MSG_WAITALL)[8:12] == struct.pack("=I", 7)
+                    socket.send_fds(program, [told(5, 0, struct.pack("=II", 1, 11))], [given.fileno()])
+
+        ready = threading.Event()
+        threading.Thread(target=desktop, daemon=True).start()
+        real_place, os.environ["WAYLAND_DISPLAY"] = os.environ.get("WAYLAND_DISPLAY"), str(place)
+        assert ready.wait(5) and inputs.wayland_keymap() == b"the keymap"
+        os.environ["WAYLAND_DISPLAY"] = str(place) + "x"  # none there
+        assert inputs.wayland_keymap() is None
+        os.environ.pop("WAYLAND_DISPLAY") if real_place is None else os.environ.update(WAYLAND_DISPLAY=real_place)
 
 # the pen: pressure and tilt, a floor under the pressure so that a light touch counts, and nothing left behind
 class Paper(inputs.UInput):
