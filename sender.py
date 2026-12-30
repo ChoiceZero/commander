@@ -234,6 +234,7 @@ def load(folders):
         del encoders[name]
     tell(encoders=[{"id": name, "name": str(encoders[name].about["name"]), "codec": encoders[name].about.get("codec"),
                     "chip": encoders[name].about["graphics_memory"] is True, "own": encoders[name].own,
+                    "experimental": bool(encoders[name].about.get("experimental")),
                     "error": encoders[name].error} for name in files])
 
 

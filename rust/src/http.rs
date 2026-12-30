@@ -564,6 +564,7 @@ fn admin(server: &Arc<Server>, data: &Value) -> Option<(u16, Value)> {
             if monitors::kind() == "krfb" {
                 return refuse("err.krfb");
             }
+            let _power = lock(&server.power);
             if !server.add_monitor(data["size"].as_str()?) {
                 return refuse("err.monitor");
             }

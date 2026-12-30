@@ -152,6 +152,8 @@ class Server(ThreadingHTTPServer):
                 raise OSError("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
 
     def add_monitor(self, size):
+        if self.stopping:  # nobody would remove it
+            return False
         monitor = monitors.start(size, len(self.monitors) + 1)
         if monitor:
             self.monitors.append(monitor)
@@ -544,8 +546,9 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "monitor":
             if monitors.kind() == "krfb":
                 return 409, {"code": "err.krfb"}
-            if not server.add_monitor(str(data["size"])):
-                return 409, {"code": "err.monitor"}
+            with server.power:
+                if not server.add_monitor(str(data["size"])):
+                    return 409, {"code": "err.monitor"}
         elif action == "audio":
             server.audio_module = server.audio_module or start_audio_source()
             if not server.audio_module:
@@ -967,7 +970,8 @@ def main():
             server.stopping = True
             server.bump()
         time.sleep(0.3)
-        server.clean_up()
+        with server.power:  # a start may still be adding monitors
+            server.clean_up()
 
 
 if __name__ == "__main__":

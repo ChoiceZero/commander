@@ -182,8 +182,8 @@ def main():
     def send(path, data):
         try:
             call(url, path, data)
-        except (OSError, ValueError, http.client.HTTPException):
-            pass  # the server just stopped
+        except (OSError, ValueError, KeyError, http.client.HTTPException):
+            pass  # the server just stopped, or has not said yet where it is
 
     window.bind("<<Devices>>", show)
 

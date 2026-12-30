@@ -518,6 +518,9 @@ both = [threading.Thread(target=admin, args=("start",)) for _ in range(2)]
 assert srv.on and len(srv.monitors) == 1
 srv.extend, removed[:] = ["800x600", "800x600"], []
 assert admin("stop") == 200 and admin("start") == 409 and not srv.on and removed == [1, 1] and not srv.monitors
+srv.stopping = True  # nothing is added behind the back of the final clean-up
+assert not srv.add_monitor("800x600") and not srv.monitors
+srv.stopping = False
 monitors.start, srv.extend = real_monitor, []
 assert admin("start") == 200
 login, changed = commander.autostart, []

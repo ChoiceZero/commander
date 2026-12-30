@@ -357,8 +357,8 @@ function encoder() {
   const able = chip.encoders.filter(e => !e.error), choice = $('encoder').value;
   return choice ? able.find(e => e.id === choice) : able.find(e => e.chip && e.codec === 'VP8');
 }
-// The chosen one, or else any for VP8, as every device shows that. None: all of them failed for this device.
-const encoderFor = id => [encoder(), ...chip.encoders.filter(e => !e.error && e.codec === 'VP8')]
+// The chosen one, or else any for VP8, as every device shows that. An experimental one only if chosen. None: all of them failed for this device.
+const encoderFor = id => [encoder(), ...chip.encoders.filter(e => !e.error && !e.experimental && e.codec === 'VP8')]
   .find(e => e && !refused.get(id)?.has(e.id));
 const order = message => chip.socket?.readyState === WebSocket.OPEN && chip.socket.send(JSON.stringify(message));
 

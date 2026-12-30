@@ -212,6 +212,7 @@ fn main() {
     let _ = end.recv();
     server.change(|state| state.stopping = true); // lets the host app close its window
     std::thread::sleep(Duration::from_millis(300));
+    let _power = lock(&server.power); // a start may still be adding monitors
     server.clean_up();
     let _ = std::io::stdout().flush();
     std::process::exit(0); // the other threads end with it

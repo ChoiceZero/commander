@@ -1,5 +1,6 @@
 {
  "name": "VP8 (Commander, experimental)",
+ "experimental": true,
  "codec": "VP8",
  "encoder": "commandervp8enc name=encoder",
  "format": "NV12",

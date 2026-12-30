@@ -247,6 +247,9 @@ impl Server {
     }
 
     pub fn add_monitor(&self, size: &str) -> bool {
+        if lock(&self.state).stopping { // nobody would remove it
+            return false;
+        }
         let mut monitors = lock(&self.monitors);
         let monitor = monitors::start(size, monitors.len() + 1);
         let made = monitor.is_some();
