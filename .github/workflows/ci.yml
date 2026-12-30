@@ -46,7 +46,7 @@ jobs:
       - name: Test the encoders on a computer without a graphics chip
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y python3-gi gstreamer1.0-nice gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0
+          sudo apt-get install -y python3-gi python3-tk gstreamer1.0-nice gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0
           /usr/bin/python3 -c 'import sender; assert sender.Gst.ElementFactory.find("webrtcbin")'
           /usr/bin/python3 test.py
       - name: Build the standalone apps and start them

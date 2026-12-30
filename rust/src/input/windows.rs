@@ -47,7 +47,7 @@ pub fn open() -> io::Result<Windows> {
     let keeper = std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_millis(50));
         match lock(&INPUT).as_mut() {
-            Some(Input { device, fingers, ink }) if !fingers.is_empty() || ink.is_some() => {
+            Some(Input { device, fingers, ink, .. }) if !fingers.is_empty() || ink.is_some() => {
                 device.repeat(fingers, *ink);
                 continue;
             }
