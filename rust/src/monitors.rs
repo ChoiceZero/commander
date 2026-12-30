@@ -179,14 +179,14 @@ pub fn install_driver(folder: &Path) -> io::Result<()> {
     if !WINDOWS {
         return Err(io::Error::other("only Windows has one"));
     }
-    if cfg!(not(target_arch = "x86_64")) { // that program is for x64 only
-        open_file("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest");
-        return Ok(());
-    }
-    let path = folder.join("VirtualDriverControl.exe");
-    fetch(SETUP.0, SETUP.1, &path)?;
-    open_file(&path.to_string_lossy());
-    Ok(())
+    let what = if cfg!(target_arch = "x86_64") { // that program is for x64 only
+        let path = folder.join("VirtualDriverControl.exe");
+        fetch(SETUP.0, SETUP.1, &path)?;
+        path.to_string_lossy().into_owned()
+    } else {
+        "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest".into()
+    };
+    if open_file(&what) { Ok(()) } else { Err(io::Error::other(format!("Windows did not open {what}"))) }
 }
 
 /// Windows: what Win+P does. Other systems have their own dialog.

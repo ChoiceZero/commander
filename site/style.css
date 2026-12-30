@@ -50,6 +50,7 @@ nav { display: flex; justify-content: space-between; align-items: center; paddin
 .tablet .window { top: calc(2 * var(--u)); transform: translateX(calc(var(--x) - 56 * var(--u))); }
 .window:active { cursor: grabbing; }
 .window:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.stage:has(.window:focus-visible) .window { outline: 3px solid #fff; outline-offset: 2px; } /* on the tablet too, as the other may be out of sight */
 .window b { display: block; padding: 0 calc(1 * var(--u)); font-size: calc(1.15 * var(--u)); line-height: calc(2.2 * var(--u)); color: #18181b; background: #e9e9ec; font-weight: 650; }
 .window img { width: 100%; pointer-events: none; }
 .hint { margin: 1.25rem auto 0; text-align: center; font-size: 1.0625rem; min-height: 1.6em; padding: 0 1.25rem; }

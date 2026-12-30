@@ -87,6 +87,7 @@ pub struct Server {
     pub changed: Condvar,
     pub input_status: String,
     pub monitors: Mutex<Vec<Monitor>>,
+    pub power: Mutex<()>, // one start or stop at a time, so that monitors are not added twice
     pub audio: Mutex<Option<String>>, // the sound server's module
     pub quit: Mutex<Sender<()>>,
 }
@@ -152,6 +153,7 @@ impl Server {
             changed: Condvar::new(),
             input_status,
             monitors: Mutex::default(),
+            power: Mutex::default(),
             audio: Mutex::default(),
             quit: Mutex::new(quit),
             state: Mutex::new(State {
@@ -209,17 +211,24 @@ impl Server {
         self.clean_up();
     }
 
-    pub fn turn_on(self: &Arc<Self>, tls: Option<Tls>) {
-        self.secure(tls);
-        for size in &self.settings.extend {
-            self.add_monitor(size);
-        }
+    pub fn turn_on(self: &Arc<Self>, tls: Option<Tls>) -> Result<(), String> {
         if let Some(output) = lock(&OUTPUT).as_mut() {
             output.clear();
         }
+        self.add_extended()?;
+        self.secure(tls);
         self.new_pin();
         self.change(|state| state.on = true);
         self.announce();
+        Ok(())
+    }
+
+    pub fn add_extended(&self) -> Result<(), String> {
+        if self.settings.extend.iter().all(|size| self.add_monitor(size)) {
+            return Ok(());
+        }
+        self.clean_up();
+        Err("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.".into())
     }
 
     pub fn new_pin(&self) {

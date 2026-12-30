@@ -305,7 +305,7 @@ There are two, and they do the same. `rust/` is the one that normally runs: it t
 cd rust && cargo build --release
 ```
 
-- Without that, or after a change in `rust/src` that is not built yet, the Python server runs.
+- Without that, or after a change in `rust/src` outside `vp8/` that is not built yet, the Python server runs. After a change to the encoder in `rust/src/vp8`, build again, or the old one stays in use.
 - If the Rust server breaks off while the server window is open, the window starts the Python one.
 - `--python` picks the Python server, for example `python3 host.py --python`.
 

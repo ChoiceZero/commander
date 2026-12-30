@@ -96,6 +96,7 @@ class Server(ThreadingHTTPServer):
         self.stopping = False
         self.on = True  # False: stopped from the host app, which is then the only one that gets an answer
         self.extend = []  # sizes of the virtual monitors to have from the start
+        self.power = threading.Lock()  # one start or stop at a time, so that monitors are not added twice
         self.output = collections.deque(maxlen=200)  # what was printed, for the host app
         self.login = None  # the command that starts this at login
         self.show_window = None  # brings the control window to the front, if that is what started this
@@ -129,10 +130,9 @@ class Server(ThreadingHTTPServer):
         self.clean_up()
 
     def turn_on(self, tls):
-        self.secure(tls)
-        for size in self.extend:
-            self.add_monitor(size)
         self.output.clear()
+        self.add_extended()
+        self.secure(tls)
         with self.changed:
             self.new_pin()
             self.on = True
@@ -144,6 +144,12 @@ class Server(ThreadingHTTPServer):
         print(f"Guest address         {addresses}\nPIN                   {self.pin}\n{self.input_status}")
         print(f"Encrypted. Certificate fingerprint {self.fingerprint}" if self.tls else
               "Not encrypted, and guests cannot type. Use --encrypt for both.", flush=True)
+
+    def add_extended(self):
+        for size in self.extend:
+            if not self.add_monitor(size):
+                self.clean_up()
+                raise OSError("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
 
     def add_monitor(self, size):
         monitor = monitors.start(size, len(self.monitors) + 1)
@@ -400,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
             if length == 126:
                 length = int.from_bytes(self.rfile.read(2), "big")
             # Stop on close, and on frames a browser never sends here: unmasked or over 64 KiB.
-            if opcode == 8 or length == 127 or not head[1] & 0x80:
+            if opcode == 8 or head[1] & 0x7F == 127 or not head[1] & 0x80:
                 break
             mask, data = self.rfile.read(4), self.rfile.read(length)
             if opcode == 1:
@@ -490,16 +496,18 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "quit":
             threading.Thread(target=server.shutdown).start()
         elif action == "stop":
-            if server.on:
-                server.turn_off()
+            with server.power:
+                if server.on:
+                    server.turn_off()
         elif action == "start":
-            if not server.on:
-                try:
-                    encrypt = prefs().read("host").get("encrypt", bool(server.tls))
-                    server.turn_on(load_tls(DATA) if encrypt else None)
-                except (OSError, SystemExit, subprocess.SubprocessError) as error:
-                    print(f"Could not start: {error}")
-                    return 409, {"code": "host.failed"}
+            with server.power:
+                if not server.on:
+                    try:
+                        encrypt = prefs().read("host").get("encrypt", bool(server.tls))
+                        server.turn_on(load_tls(DATA) if encrypt else None)
+                    except (OSError, SystemExit, subprocess.SubprocessError) as error:
+                        print(f"Could not start: {error}")
+                        return 409, {"code": "host.failed"}
         elif action == "encrypt":  # from the next start on
             prefs().save("host", encrypt=bool(data["on"]))
         elif action == "boot":
@@ -926,9 +934,10 @@ def main():
     except OSError as error:
         sys.exit(f"Cannot use port {args.port} ({error.strerror}). Is Commander already running?")
     server.extend = args.extend
-    for size in args.extend:
-        if not server.add_monitor(size):
-            sys.exit("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
+    try:
+        server.add_extended()
+    except OSError as error:
+        sys.exit(str(error))
     discovery = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     discovery.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:

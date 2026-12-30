@@ -351,14 +351,15 @@ const withMaximum = sdp => sdp.split(/^(?=m=)/m).map(part => {
 // ---- Linux: sender.py films the screen, and one of its encoders compresses it instead of the browser ----
 // ChipMedia and ChipPeer have those parts of MediaStream and RTCPeerConnection that this page uses.
 const chip = { socket: null, encoders: [], media: new Map(), peers: new Map(), last: 0 };
-const refused = new Map();  // devices that the chosen encoder does not work for -> why
+const refused = new Map();  // devices -> the encoders that do not work for them -> why
 // The chosen encoder. None: the browser does it.
 function encoder() {
   const able = chip.encoders.filter(e => !e.error), choice = $('encoder').value;
   return choice ? able.find(e => e.id === choice) : able.find(e => e.chip && e.codec === 'VP8');
 }
-// Every device shows VP8.
-const encoderFor = id => (!refused.has(id) && encoder()) || chip.encoders.find(e => !e.error && e.codec === 'VP8');
+// The chosen one, or else any for VP8, as every device shows that. None: all of them failed for this device.
+const encoderFor = id => [encoder(), ...chip.encoders.filter(e => !e.error && e.codec === 'VP8')]
+  .find(e => e && !refused.get(id)?.has(e.id));
 const order = message => chip.socket?.readyState === WebSocket.OPEN && chip.socket.send(JSON.stringify(message));
 
 // Starts it if necessary. Resolves when it is known which encoders work here.
@@ -417,7 +418,11 @@ class ChipPeer {
     return this.channels[name] = { readyState: 'connecting', send: data => order({ do: 'send', peer: this.number, channel: name, data }) };
   }
   addTrack() {}
-  async setLocalDescription() { order({ do: 'offer', peer: this.number, media: this.media.number, sound: this.media.sound, encoder: this.encoder.id }); }
+  // Until its offer is there, or it failed: starting an encoder can take seconds.
+  setLocalDescription() {
+    order({ do: 'offer', peer: this.number, media: this.media.number, sound: this.media.sound, encoder: this.encoder.id });
+    return new Promise(done => { this.settled = done; });
+  }
   async setRemoteDescription({ sdp }) {
     if (/^m=video 0 /m.test(sdp)) this.onrefused(`${this.encoder.codec} unsupported`);
     else order({ do: 'answer', peer: this.number, sdp });
@@ -430,9 +435,10 @@ class ChipPeer {
     if (sdp) {
       this.localDescription = { sdp };
       this.iceGatheringState = 'complete';
-      this.onicegatheringstatechange?.();
+      this.settled();
     } else if (state) {
       this.connectionState = state;
+      if (state === 'failed') this.settled();
       this.onconnectionstatechange?.();
       if (error) this.onrefused(error);
     } else if (data !== undefined) this.channels[channel].onmessage?.({ data });
@@ -445,6 +451,7 @@ class ChipPeer {
     if (chip.peers.delete(this.number)) order({ do: 'close', peer: this.number });
     for (const channel of Object.values(this.channels)) channel.readyState = 'closed';
     this.connectionState = 'closed';
+    this.settled?.();
   }
 }
 
@@ -475,7 +482,7 @@ function slim(track) {
 const slots = new Set();  // fingers on this computer's touchscreen, from all devices together
 
 async function offer({ id, epoch }) {
-  const pc = source(id).native ? new ChipPeer(source(id), encoderFor(id)) : new RTCPeerConnection();
+  const pc = source(id).native ? new ChipPeer(source(id), encoderFor(id) || encoder()) : new RTCPeerConnection();
   const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
   const release = () => {
     for (const e of held.values()) {
@@ -487,10 +494,11 @@ async function offer({ id, epoch }) {
   };
   const peer = { pc, epoch, offer: Math.random().toString(36).slice(2), answered: false, release };
   peers.set(id, peer);
-  pc.onrefused = error => {  // once: if VP8 does not work either, nothing does
-    if (peers.get(id) !== peer || refused.has(id)) return;
-    refused.set(id, error);
+  pc.onrefused = error => {
+    if (peers.get(id) !== peer) return;
+    refused.set(id, (refused.get(id) || new Map()).set(pc.encoder.id, error));
     listEncoders();
+    if (!encoderFor(id)) return;
     drop(id);
     reconcile();
   };
@@ -540,7 +548,7 @@ async function offer({ id, epoch }) {
     pc.addTrack(track.kind === 'video' && !pc.native ? slim(track) : track, track.kind === 'audio' ? new MediaStream([track]) : video);
   await pc.setLocalDescription();
   await gathered(pc);
-  if (peers.get(id) === peer) await post('/offer', { to: id, offer: peer.offer, sdp: pc.localDescription.sdp });
+  if (peers.get(id) === peer && pc.localDescription) await post('/offer', { to: id, offer: peer.offer, sdp: pc.localDescription.sdp });
 }
 
 // Make the video connections match what the server says.
@@ -809,8 +817,8 @@ function listEncoders() {
     ...chip.encoders.map(e => Object.assign(new Option(e.name, e.id), { disabled: !!e.error }))];
   $('encoder').replaceChildren(...options);
   $('encoder').value = options.some(o => o.value === pref('encoder')) ? pref('encoder') : '';
-  const problems = [...refused].map(([id, error]) =>
-    t('host.encoderRefused', { name: devices.find(d => d.id === id)?.name || '', error }));
+  const problems = [...refused].map(([id, errors]) =>
+    t('host.encoderRefused', { name: devices.find(d => d.id === id)?.name || '', error: [...errors.values()].join(', ') }));
   problems.push(...chip.encoders.filter(e => e.own && e.error).map(e => `${e.id}: ${e.error}`));
   const works = $('encoder').value === 'browser' || encoder();
   $('encoderstate').textContent = [t(works ? 'host.encoderHint' : 'host.noEncoder'), ...problems].join('\n');

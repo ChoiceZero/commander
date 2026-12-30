@@ -163,7 +163,7 @@ for key, status in (("", b"404"), (srv.host_key, b"101")):
         head += sock.recv(1)
     assert head.split()[1] == status
     if status == b"101":
-        assert talk(sock, "abc" * 50) == (0x81, "cba" * 50)
+        assert talk(sock, "abc" * 50) == (0x81, "cba" * 50) and talk(sock, "x" * 127)[1] == "x" * 127
         assert talk(sock, "short") == (0x81, "trohs")
         sock.sendall(b"\x88\x80" + bytes(4))
         assert exactly(sock, 7) == b"\x81\x03bye\x88\x00"
@@ -218,6 +218,24 @@ else:  # the added extension comes after the others, and the picture stays whole
     second.tune(60, 20000, 2, True)
     assert second.feed.wish[1:3] == (960, 540) and first.feed.wish[1:3] == (1920, 1080)
     sender.Feed = real_feed
+    # sharpening a still screen keeps to the rate that the guest asked for
+    feed, shown = sender.Feed.__new__(sender.Feed), []
+    vars(feed).update(media=types.SimpleNamespace(sample=1), fps=5, fresh=time.monotonic(), show=lambda *_: shown.append(1))
+    for ago, count in ((.1, 0), (.25, 1)):
+        feed.last = time.monotonic() - ago
+        assert feed.refine() and len(shown) == count
+    # whatever goes wrong at the start, the page gets an answer and nothing is left
+    real_media, sender.Media = sender.Media, lambda _number: 1 / 0
+    said, sender.tell = [], lambda **message: said.append(message)
+    sender.handle({"do": "share", "media": 1})
+    assert said.pop() == {"media": 1, "ended": "division by zero"} and not sender.medias
+    sender.Media, sender.medias[1] = real_media, types.SimpleNamespace(peers=set(), feeds={}, size=None)
+    sender.handle({"do": "offer", "media": 1, "peer": 2, "sound": False, "encoder": "gone"})
+    assert said.pop() == {"peer": 2, "state": "failed", "error": "'gone'"}
+    sender.encoders["bad"] = types.SimpleNamespace(about={"codec": "VP8"}, packets=lambda: "nothing-like-this")
+    if sender.Gst.ElementFactory.find("webrtcbin"):
+        sender.handle({"do": "offer", "media": 1, "peer": 2, "sound": False, "encoder": "bad"})
+        assert said[-1]["state"] == "failed" and said[-1]["error"] and not sender.peers
 for file in Path("encoders").glob("*.json"):  # what comes with Commander must be free of royalties
     assert json.loads(file.read_text())["codec"] == "VP8", file
 
@@ -486,6 +504,22 @@ if shutil.which("openssl"):  # the switch counts from the next start
     assert admin("encrypt", on=True) == 200 and state()["encrypt"] is True and not srv.tls
     assert admin("stop") == admin("start") == 200 and srv.tls and srv.fingerprint and srv.cable.scheme == "https"
     assert admin("encrypt", on=False) == admin("stop") == admin("start") == 200 and not srv.tls and srv.cable.scheme == "http"
+# asked twice at once, it starts once; and where --extend fails, it stays off and says so
+def slow_monitor(_size, number):
+    time.sleep(.2)
+    return monitors.Undo(removed.append, number) if number == 1 else None
+
+
+real_monitor, monitors.start = monitors.start, slow_monitor
+srv.extend = ["800x600"]
+assert admin("stop") == 200
+both = [threading.Thread(target=admin, args=("start",)) for _ in range(2)]
+[one.start() for one in both], [one.join() for one in both]
+assert srv.on and len(srv.monitors) == 1
+srv.extend, removed[:] = ["800x600", "800x600"], []
+assert admin("stop") == 200 and admin("start") == 409 and not srv.on and removed == [1, 1] and not srv.monitors
+monitors.start, srv.extend = real_monitor, []
+assert admin("start") == 200
 login, changed = commander.autostart, []
 commander.autostart = lambda *a: changed.append(a)
 srv.login = ["host.py"]
@@ -1142,7 +1176,8 @@ def check_outside(kind, token):
         mark = in_script(call(f"/host?key={srv.host_key}")[1].decode(), "config")["fingerprint"]
         der = guest_app.certificate("127.0.0.1", port)
         same["certificate"] = mark
-        assert hashlib.sha256(der).hexdigest().upper() == mark and (home / ".commander" / "tls.key").stat().st_mode & 0o077 == 0 or os.name == "nt"
+        assert hashlib.sha256(der).hexdigest().upper() == mark
+        assert os.name == "nt" or (home / ".commander" / "tls.key").stat().st_mode & 0o077 == 0
         assert call("/join", {"token": token}, headers={"Host": "192.0.2.1"})[0] == 403  # plain HTTP guest
         with socket.create_connection(srv.server_address, timeout=5) as plain:
             plain.sendall(b"GET /?name=x HTTP/1.1\r\nHost: 192.0.2.1:8080\r\nConnection: close\r\n\r\n")
@@ -1202,7 +1237,7 @@ if native:
             assert head.split()[1] == b"101"
             assert exactly(sock, exactly(sock, 2)[1]).isdigit()
             assert talk(sock, "abc" * 50) == (0x81, "cba" * 50) and talk(sock, "short") == (0x81, "trohs")
-            assert talk(sock, "x" * 40_000)[1] == "x" * 40_000
+            assert talk(sock, "x" * 40_000)[1] == "x" * 40_000 and talk(sock, "x" * 127)[1] == "x" * 127
             sock.sendall(b"\x88\x80" + bytes(4))
             assert exactly(sock, 7) == b"\x81\x03bye\x88\x00"
         with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:  # it can be ended, which closes the socket

@@ -76,6 +76,7 @@ def main():
     saved = prefs.read("host")
     process, url, output = None, "", queue.Queue()
     on = True  # False: the server runs, but was stopped from the host app
+    starting = False  # it was asked to go on again, which takes seconds if it adds monitors
     python = "--python" in sys.argv  # which server: the one written in Python, or in Rust where that runs
     waiting, popups = queue.Queue(), {}  # popups: device id -> its window
 
@@ -125,9 +126,16 @@ def main():
         log["state"] = "disabled"
 
     def start():
-        nonlocal url
+        nonlocal url, starting
         if process:
-            return send("/admin", {"action": "start"})
+            def wait():
+                nonlocal starting
+                send("/admin", {"action": "start"})
+                starting = False
+
+            starting = True
+            start_button["state"] = "disabled"
+            return threading.Thread(target=wait, daemon=True).start()
         url = ""
         log["state"] = "normal"
         log.delete("1.0", "end")
@@ -205,7 +213,7 @@ def main():
         running = process and on
         status["text"] = t("tk.running" if running else "tk.stopped")
         status["image"] = window.dot_on if running else window.dot_off
-        start_button["state"] = "disabled" if running else "normal"
+        start_button["state"] = "disabled" if running or starting else "normal"
         stop_button["state"] = "normal" if running else "disabled"
         app_button["state"] = "normal" if process else "disabled"
         window.after(200, watch)

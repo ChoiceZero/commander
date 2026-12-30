@@ -497,19 +497,22 @@ fn admin(server: &Arc<Server>, data: &Value) -> Option<(u16, Value)> {
             return refuse("err.settings");
         },
         "quit" => drop(lock(&server.quit).send(())),
-        "stop" => if lock(&server.state).on {
-            server.turn_off();
-        },
+        "stop" => {
+            let _power = lock(&server.power);
+            let running = lock(&server.state).on;
+            if running {
+                server.turn_off();
+            }
+        }
         "start" => {
+            let _power = lock(&server.power);
             let (running, encrypted) = { let state = lock(&server.state); (state.on, state.tls.is_some()) };
             if !running {
                 let encrypt = system::host_settings()["encrypt"].as_bool().unwrap_or(encrypted);
-                match encrypt.then(|| system::load_tls(&system::data())).transpose() {
-                    Ok(tls) => server.turn_on(tls),
-                    Err(error) => {
-                        say(&format!("Could not start: {error}"));
-                        return refuse("host.failed");
-                    }
+                let tls = encrypt.then(|| system::load_tls(&system::data())).transpose();
+                if let Err(error) = tls.and_then(|tls| server.turn_on(tls)) {
+                    say(&format!("Could not start: {error}"));
+                    return refuse("host.failed");
                 }
             }
         }

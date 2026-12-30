@@ -184,11 +184,8 @@ fn main() {
     };
     let server = Server::new(Settings { port, close_delay: options.close_delay, store: system::data().join("devices.json"),
                                         extend: options.extend, login, managed: options.managed }, status, tls, quit.clone());
-    for size in &server.settings.extend {
-        if !server.add_monitor(size) {
-            server.clean_up();
-            fail("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.");
-        }
+    if let Err(error) = server.add_extended() {
+        fail(&error);
     }
     match discovery_socket() {
         Ok(socket) => {

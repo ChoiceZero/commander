@@ -475,7 +475,7 @@ class Feed:
     def refine(self):
         """A still screen brings no new pictures. A few more of the last one make it sharp."""
         now = time.monotonic()
-        if self.media.sample and now - self.last > .045 and (now - self.fresh < .6 or now - self.last > 1):
+        if self.media.sample and now - self.last > max(.045, 1 / self.fps) and (now - self.fresh < .6 or now - self.last > 1):
             self.show(self.media.sample, True)
         return True
 
@@ -523,6 +523,8 @@ class Peer:
         self.web = Gst.ElementFactory.make("webrtcbin")
         self.web.set_property("bundle-policy", GstWebRTC.WebRTCBundlePolicy.MAX_BUNDLE)
         self.pipeline.add(self.web)
+        watch(self.pipeline, self.failed, self.web)
+        peers[number] = self  # from here on, failed() can clean up
         codec = encoder.about["codec"]
         self.add("appsrc name=pictures is-live=true format=time ! " + encoder.packets(),
                  "application/x-rtp,media=video,clock-rate=90000,payload=96,rtcp-fb-nack=true,rtcp-fb-nack-pli=true,"
@@ -537,7 +539,6 @@ class Peer:
         self.pictures.get_static_pad("src").add_probe(Gst.PadProbeType.EVENT_UPSTREAM, self.asked)
         self.web.connect("notify::connection-state", self.state)
         self.web.connect("notify::ice-gathering-state", self.gathered)
-        watch(self.pipeline, self.failed, self.web)
         self.pipeline.set_state(Gst.State.READY)
         for label, options in (("input", "o"), ("moves", "o,ordered=(boolean)false,max-retransmits=(int)0")):
             channel = self.web.emit("create-data-channel", label, Gst.Structure.from_string(options)[0])
@@ -713,7 +714,8 @@ class Peer:
         self.media.peers.discard(self)
         if peers.pop(self.number, None):
             self.closed = True
-            self.feed.drop(self)
+            if self.feed:
+                self.feed.drop(self)
             for channel in self.channels.values():
                 channel.emit("close")  # this is how the guest learns it, so give it time to arrive
             GLib.timeout_add(GOODBYE, lambda: end(self.pipeline))
@@ -762,11 +764,21 @@ def handle(message):
     media, peer = medias.get(message.get("media")), peers.get(message.get("peer"))
     match message["do"]:
         case "share":
-            medias[message["media"]] = Media(message["media"])
+            try:
+                medias[message["media"]] = Media(message["media"])
+            except Exception as error:  # the page waits for an answer, whatever it is
+                tell(media=message["media"], ended=str(error))
         case "stop" if media:
             media.stop()
         case "offer" if media:
-            peers[message["peer"]] = Peer(message["peer"], media, message["sound"], encoders[message["encoder"]])
+            number = message["peer"]
+            try:
+                Peer(number, media, message["sound"], encoders[message["encoder"]])
+            except Exception as error:
+                if number in peers:
+                    peers[number].failed(str(error))
+                else:
+                    tell(peer=number, state="failed", error=str(error))
         case "answer" if peer:
             peer.answer(message["sdp"])
         case "tune" if peer:
