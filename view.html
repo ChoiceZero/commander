@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commander</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/theme.css">
+<script src="/common.js"></script>
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  main { display: grid; place-content: center; height: 100%; padding: 1rem; overflow: auto; }
+  /* the Android app's first screen: a large mark over a large title, then full width controls */
+  form { display: grid; gap: .5rem; width: min(27rem, calc(100vw - 2rem)); }
+  form .brand { display: block; margin-bottom: 1.5rem; }
+  form .brand i { display: block; width: 4rem; height: 4rem; margin: 0 0 1rem; }
+  form h1 { font-size: 2.5rem; line-height: 1.2; }
+  form label { color: var(--muted); margin-top: .5rem; }
+  form input:not([type=checkbox]), form button { height: 3.5rem; border-radius: 1.25rem; }
+  form button { border-radius: 1.75rem; margin-top: .5rem; }
+  form button:active:not(:disabled) { border-radius: 1rem; }
+  #pin { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .3em; text-align: center; font-size: 1.1rem; }
+  #status:empty { display: none; }
+  #status { color: var(--muted); text-align: center; }
+  #stage { position: fixed; inset: 0; display: none; background: #000; }
+  #video { position: absolute; max-width: none; }
+  #pad { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #tools { position: fixed; top: .5rem; right: .5rem; display: none; }
+  #tools button { opacity: .5; box-shadow: 0 2px 8px #0006; }
+  #tools button:hover, #tools button:focus-visible, #tools button[aria-expanded=true] { opacity: 1; }
+  #type { width: 2.75rem; padding: 0; margin-right: .5rem; }
+  #type svg { display: block; margin: auto; }
+  #menu { position: fixed; top: 4rem; right: .5rem; width: 18rem; max-height: calc(100% - 4.5rem); overflow: auto;
+          display: grid; gap: .15rem; padding: .5rem; background: var(--card); border-radius: var(--radius);
+          box-shadow: 0 12px 32px #0008; }
+  #menu button { text-align: left; }
+  #menu label { display: flex; justify-content: space-between; gap: 1rem; align-items: center; min-height: 2.25rem; padding: 0 .75rem; }
+  #menu small { padding: .5rem .75rem; color: var(--muted); border-top: 1px solid var(--outline); }
+  #typing { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
+  .live main { display: none; }
+  .live #stage { display: block; }
+  .live #tools { display: flex; }
+  body:not(.live) #menu { display: none; }
+</style>
+<main>
+<form id="form">
+  <div class="brand"><i aria-hidden="true"></i><h1>Commander</h1></div>
+  <label class="pairing" for="name" data-i18n="guest.name"></label>
+  <input class="pairing" id="name" maxlength="40" autocomplete="off">
+  <label class="pairing" for="pin" data-i18n="guest.pinLabel"></label>
+  <input class="pairing" id="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="off">
+  <button id="pair" class="pairing primary" data-i18n="guest.pair"></button>
+  <button id="join" type="button" class="primary" data-i18n="connect" hidden></button>
+  <button id="cancel" type="button" data-i18n="disconnect" hidden></button>
+  <button id="unpair" type="button" class="ghost danger" data-i18n="guest.unpair" hidden></button>
+  <div id="status" role="status"></div>
+  <button id="about" type="button" class="ghost" data-i18n="help.about"></button>
+</form>
+</main>
+<div id="stage"><video id="video" autoplay muted playsinline></video><div id="pad"></div></div>
+<div id="tools">
+  <button id="type" data-i18n-aria-label="keyboard" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h.01M10.2 9.5h.01M13.8 9.5h.01M17.5 9.5h.01M6.5 12.5h.01M10.2 12.5h.01M13.8 12.5h.01M17.5 12.5h.01M9 15.5h6"/></svg></button>
+  <button id="toggle" aria-expanded="false" aria-controls="menu" data-i18n="guest.menu"></button>
+</div>
+<div id="menu" hidden>
+  <button id="keyboard" class="ghost" data-i18n="keyboard"></button>
+  <button id="sound" class="ghost"></button>
+  <button id="full" class="ghost" data-i18n="guest.full"></button>
+  <button id="assist" class="ghost" data-i18n="help.about"></button>
+  <button id="leave" class="ghost danger" data-i18n="disconnect"></button>
+  <label><span data-i18n="guest.touch"></span> <select data-setting="touch"><option value="screen" data-i18n="guest.touch.screen"></option><option value="direct" data-i18n="guest.touch.direct"></option><option value="trackpad" data-i18n="guest.touch.trackpad"></option></select></label>
+  <label><span data-i18n="guest.fps"></span> <select data-setting="fps"><option>60</option><option>30</option><option>15</option></select></label>
+  <label><span data-i18n="guest.quality"></span> <select data-setting="mbps"><option value="40" data-i18n="guest.q.best"></option><option value="20" data-i18n="guest.q.high"></option><option value="8" data-i18n="guest.q.medium"></option><option value="3" data-i18n="guest.q.low"></option></select></label>
+  <label><span data-i18n="guest.resolution"></span> <select data-setting="scale"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option></select></label>
+  <label><span data-i18n="guest.encoding"></span> <select data-setting="codec"><option value="" data-i18n="guest.automatic"></option><option value="H264">H.264</option><option value="VP8">VP8</option><option value="VP9">VP9</option></select></label>
+  <label><span data-i18n="guest.pointer"></span> <input type="checkbox" data-setting="pointer"></label>
+  <label><span data-i18n="guest.pen"></span> <input type="checkbox" data-setting="pen"></label>
+  <label><span data-i18n="keyboard"></span> <input type="checkbox" data-setting="keys"></label>
+  <small id="hint"></small>
+</div>
+<textarea id="typing" data-i18n-aria-label="guest.typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+<script>
+const $ = id => document.getElementById(id);
+translate();
+// The Android apps have their own help and settings, and pass their name for this device.
+const inApp = query.get('app') === 'android';
+for (const id of ['about', 'assist']) $(id).hidden = inApp;
+const video = $('video'), pad = $('pad'), typing = $('typing');
+let pc = null, channel = null, moves = null, sequence = 0;
+let key = null, state = null, attempt = 0;
+// shortcut: the pairing is stored per address, so a host with a new IP asks to pair again
+let token = localStorage.getItem('token');
+// An iPad says it is a Mac, but no Mac has a touch screen.
+const mobile = /Android|iPhone|iPad/.test(navigator.userAgent)
+  || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const secure = location.protocol === 'https:';  // the host only accepts typing over HTTPS
+const prefs = { touch: 'screen', fps: '60', mbps: '20', scale: '1', codec: '', pointer: true, pen: true,
+                keys: true, muted: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+let view = { crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, flip: false, brightness: 0, contrast: 0 };
+
+const say = text => $('status').textContent = text;
+function send(event) {
+  const via = (event.t === 'move' || event.t === 'slide') && moves?.readyState === 'open' ? moves : channel;
+  if (via?.readyState === 'open') via.send(JSON.stringify({ ...event, n: ++sequence }));
+}
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const post = (path, data) => fetch(path, { method: 'POST', headers: key ? { 'X-Key': key } : {}, body: JSON.stringify(data) });
+const action = name => post('/guest', { action: name }).catch(() => say(t('guest.unreachable')));
+const fullscreen = () => document.documentElement.requestFullscreen?.().catch(() => {});
+
+$('name').value = localStorage.getItem('name') || query.get('name')
+  || (/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows PC'
+    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone / iPad' : /Linux/.test(navigator.userAgent) ? 'Linux PC' : t('guest.device'));
+// First run in a browser: nothing saved, and no code was scanned (which would be lost by leaving).
+if (!pref('setup') && !token && !query.get('name') && !location.hash.includes('pin=')) {
+  sessionStorage.setItem('back', location.href);
+  location.replace('/pages#setup');
+}
+$('about').onclick = () => { sessionStorage.setItem('back', location.href); location.href = '/pages#help'; };
+$('assist').onclick = () => { menu(false); window.open('/pages#help'); };
+
+// ---- picture: crop, rotation and flip come from the host's video wall settings ----
+let shape = null;  // the current layout, also used to map touches back onto the picture
+function layout() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return;
+  const { crop: c, rotate, flip } = view, turned = rotate % 180 !== 0;
+  const scale = Math.min(innerWidth / (turned ? vh * c.h : vw * c.w), innerHeight / (turned ? vw * c.w : vh * c.h));
+  const width = vw * scale, height = vh * scale;
+  const centreX = (c.x + c.w / 2) * width, centreY = (c.y + c.h / 2) * height;
+  shape = { width, height, c, rotate, flip };
+  Object.assign(video.style, {
+    width: width + 'px', height: height + 'px',
+    left: innerWidth / 2 - centreX + 'px', top: innerHeight / 2 - centreY + 'px',
+    transformOrigin: `${centreX}px ${centreY}px`,
+    transform: rotate || flip ? `rotate(${rotate}deg) scaleX(${flip ? -1 : 1})` : '',
+    // Set only when needed: even a no-op filter or clip makes the browser redraw every frame.
+    clipPath: c.w < 1 || c.h < 1
+      ? `inset(${c.y * 100}% ${Math.max(0, 1 - c.x - c.w) * 100}% ${Math.max(0, 1 - c.y - c.h) * 100}% ${c.x * 100}%)` : '',
+    filter: view.brightness || view.contrast
+      ? `brightness(${1 + view.brightness / 100}) contrast(${1 + view.contrast / 100})` : '',
+  });
+}
+addEventListener('resize', () => { layout(); sendConfig(); });
+video.onresize = layout;
+
+// A movement on this screen, as a fraction of the whole shared picture.
+function delta(dx, dy) {
+  const angle = -shape.rotate * Math.PI / 180;
+  const x = dx * Math.cos(angle) - dy * Math.sin(angle), y = dx * Math.sin(angle) + dy * Math.cos(angle);
+  return { x: (shape.flip ? -x : x) / shape.width, y: y / shape.height };
+}
+const limit = (v, low, size) => Math.max(low, Math.min(low + size, v));
+const inside = p => ({ x: limit(p.x, shape.c.x, shape.c.w), y: limit(p.y, shape.c.y, shape.c.h) });
+function point(e) {
+  if (!shape) return { x: 0.5, y: 0.5 };
+  const d = delta(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2);
+  return inside({ x: shape.c.x + shape.c.w / 2 + d.x, y: shape.c.y + shape.c.h / 2 + d.y });
+}
+
+// ---- settings and menu ----
+const save = () => localStorage.setItem('prefs', JSON.stringify(prefs));
+const sendConfig = () => send({ t: 'config', fps: +prefs.fps, mbps: +prefs.mbps, scale: +prefs.scale, hidden: document.hidden,
+  width: Math.round(screen.width * devicePixelRatio / 2) * 2, height: Math.round(screen.height * devicePixelRatio / 2) * 2 });
+for (const control of document.querySelectorAll('[data-setting]')) {
+  const name = control.dataset.setting, box = control.type === 'checkbox';
+  control[box ? 'checked' : 'value'] = prefs[name];
+  control.onchange = () => {
+    prefs[name] = box ? control.checked : control.value;
+    save();
+    releaseInput();
+    hint();
+    if (name === 'codec') action('connect');  // the codec is chosen when the connection is made
+    else sendConfig();
+  };
+}
+function menu(open) {
+  $('menu').hidden = !open;
+  $('toggle').setAttribute('aria-expanded', open);
+}
+$('toggle').onclick = () => menu($('menu').hidden);
+$('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : fullscreen(); menu(false); };
+function sound(muted) {
+  video.muted = muted;
+  $('sound').textContent = t(muted ? 'guest.soundOn' : 'guest.soundOff');
+  video.play().catch(() => { video.muted = true; $('sound').textContent = t('guest.soundOn'); video.play().catch(() => {}); });
+}
+$('sound').onclick = () => { prefs.muted = !video.muted; save(); sound(prefs.muted); };
+$('keyboard').disabled = !secure;
+sound(prefs.muted);
+// As a touchscreen every finger goes to the host, so no gesture is left to open the keyboard.
+function hint() {
+  $('hint').textContent = secure
+    ? (prefs.touch === 'screen' ? '' : t('guest.hint.tap') + ' ') + t('guest.hint.toggle')
+    : t('guest.hint.plain');
+  $('type').hidden = !mobile || !prefs.keys;
+}
+hint();
+function keyboard() {
+  if (!secure || !prefs.keys) return;
+  document.activeElement === typing ? typing.blur() : typing.focus();
+}
+$('keyboard').onclick = () => { menu(false); typing.focus(); };
+$('type').onclick = () => {
+  menu(!secure);
+  if (secure) typing.focus();
+  else $('hint').scrollIntoView();  // says what typing needs
+};
+
+// ---- keyboard ----
+const down = new Set();
+const touches = new Map();  // pointer id -> { i, x, y }, the fingers the host has on its screen
+let paused = false;  // Alt+Shift hands keyboard and pointer back to this device
+function releaseInput() {
+  for (const code of down) send({ t: 'key', code, down: false });
+  down.clear();
+  for (const finger of touches.values()) send({ t: 'touch', ...finger, down: false });
+  touches.clear();
+}
+function onKey(e) {
+  if (!document.body.classList.contains('live') || $('menu').contains(e.target)) return;
+  const press = e.type === 'keydown';
+  if (press && e.altKey && e.shiftKey && /^(Alt|Shift)/.test(e.code)) {
+    releaseInput();
+    paused = !paused;
+    return;
+  }
+  // Soft keyboards report no usable key here; their text arrives as input events.
+  if (paused || !secure || !prefs.keys || !e.code || e.key === 'Unidentified' || e.isComposing) return;
+  if (press) down.add(e.code); else if (!down.delete(e.code)) return;
+  e.preventDefault();
+  send({ t: 'key', code: e.code, down: press });
+}
+addEventListener('keydown', onKey);
+addEventListener('keyup', onKey);
+addEventListener('blur', releaseInput);
+
+const tap = code => { send({ t: 'key', code, down: true }); send({ t: 'key', code, down: false }); };
+// Send what changed in the box, so that words an on-screen keyboard is still composing arrive as typed.
+// It always starts with one space, so that Backspace has something to delete and is reported.
+let typed = [' '];
+const reset = () => { typing.value = ' '; typing.setSelectionRange(1, 1); typed = [' ']; };
+typing.onfocus = reset;
+typing.oninput = e => {
+  const now = Array.from(typing.value);
+  let same = 0;
+  while (same < typed.length && typed[same] === now[same]) same++;
+  for (let i = same; i < typed.length; i++) tap('Backspace');
+  if (now.length > same) send({ t: 'text', text: now.slice(same).join('') });
+  typed = now;
+  if (!e.isComposing && (!now.length || now.length > 100)) reset();
+};
+
+// ---- touch, pen and mouse ----
+// As a touchscreen, each finger is a finger on the host. As a mouse or trackpad: drag moves the pointer, tap clicks, hold then lift right-clicks, hold then drag drags.
+const fingers = new Map();
+let gesture = null, cursor = { x: 0.5, y: 0.5 }, pressed = null, scrolled = { x: 0, y: 0 };
+
+const button = (t, b) => send({ t, b, ...cursor });
+function release() {
+  if (pressed !== null) button('up', pressed);
+  pressed = null;
+}
+function move(to) { cursor = to; send({ t: 'move', ...cursor }); }
+function scroll(dx, dy, step) {
+  scrolled.x += dx; scrolled.y += dy;
+  const nx = Math.trunc(scrolled.x / step), ny = Math.trunc(scrolled.y / step);
+  if (nx || ny) send({ t: 'scroll', dx: nx, dy: ny });
+  scrolled.x -= nx * step; scrolled.y -= ny * step;
+}
+const ignored = e => paused || (e.pointerType === 'pen' ? !prefs.pen : !prefs.pointer);
+
+pad.onpointerdown = e => {
+  menu(false);
+  e.preventDefault();  // keeps the on-screen keyboard open
+  if (ignored(e) || !shape) return;
+  pad.setPointerCapture(e.pointerId);
+  if (e.pointerType !== 'touch') {
+    move(point(e));
+    pressed = e.button;
+    return button('down', pressed);
+  }
+  if (prefs.touch === 'screen') {
+    const used = new Set([...touches.values()].map(f => f.i));
+    let i = 0;
+    while (used.has(i)) i++;
+    if (i > 9) return;
+    const finger = { i, ...point(e) };
+    touches.set(e.pointerId, finger);
+    return send({ t: 'touch', ...finger, down: true });
+  }
+  fingers.set(e.pointerId, e);
+  if (fingers.size > 1) {
+    clearTimeout(gesture?.timer);
+    release();
+    gesture = { two: true, travelled: gesture?.two ? gesture.travelled : 0 };
+    return;
+  }
+  gesture = { x: e.clientX, y: e.clientY, moved: false, held: false };
+  const mine = gesture;
+  mine.timer = setTimeout(() => { mine.held = true; navigator.vibrate?.(30); }, 500);
+  if (prefs.touch === 'direct') move(point(e));
+};
+const moved = e => {
+  if (ignored(e) || !shape) return;
+  if (e.pointerType !== 'touch') return move(point(e));
+  const finger = touches.get(e.pointerId);
+  if (finger) return send({ t: 'slide', ...Object.assign(finger, point(e)) });
+  const before = fingers.get(e.pointerId);
+  if (!before) return;
+  fingers.set(e.pointerId, e);
+  const dx = e.clientX - before.clientX, dy = e.clientY - before.clientY;
+  if (gesture.two) {
+    gesture.travelled += Math.hypot(dx, dy);
+    // finger down scrolls up, finger left scrolls right, like every touch screen
+    return fingers.size > 1 && scroll(-dx / fingers.size, dy / fingers.size, 40);
+  }
+  if (!gesture.moved) {
+    if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < 10) return;
+    gesture.moved = true;
+    clearTimeout(gesture.timer);
+    if (gesture.held) { pressed = 0; button('down', 0); }
+  }
+  if (prefs.touch === 'direct') return move(point(e));
+  const step = delta(dx * 1.5, dy * 1.5);
+  move(inside({ x: cursor.x + step.x, y: cursor.y + step.y }));
+};
+// "rawupdate" fires as soon as input arrives; "move" waits for the next screen refresh. HTTPS only.
+pad['onpointerrawupdate' in pad ? 'onpointerrawupdate' : 'onpointermove'] = moved;
+pad.onpointerup = pad.onpointercancel = e => {
+  if (e.pointerType !== 'touch') return release();
+  const finger = touches.get(e.pointerId);
+  if (finger) {
+    touches.delete(e.pointerId);
+    // A cancelled pointer has no usable position: lift where it last was.
+    return send({ t: 'touch', ...finger, ...(e.type === 'pointerup' && shape ? point(e) : {}), down: false });
+  }
+  if (!fingers.delete(e.pointerId) || !gesture) return;
+  const done = e.type === 'pointerup';
+  if (gesture.two) {
+    if (fingers.size) return;
+    if (done && gesture.travelled < 20) keyboard();
+  } else {
+    clearTimeout(gesture.timer);
+    if (done && !gesture.moved) {
+      pressed = gesture.held ? 2 : 0;
+      button('down', pressed);
+    }
+    release();
+  }
+  gesture = null;
+};
+pad.onwheel = e => { e.preventDefault(); if (!paused && prefs.pointer) scroll(e.deltaX, -e.deltaY, 100); };
+pad.oncontextmenu = e => e.preventDefault();
+
+const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => {});  // HTTPS only
+// In the background the connection stays, only the video pauses.
+document.addEventListener('visibilitychange', () => {
+  sendConfig();
+  if (!document.hidden && document.body.classList.contains('live')) { sound(prefs.muted); keepAwake(); }
+});
+
+// ---- connection ----
+function dropVideo() {
+  releaseInput();
+  channel = moves = null;
+  pc?.close();
+  pc = null;
+  video.srcObject = null;
+  shape = null;
+  typing.blur();
+  menu(false);
+  document.body.classList.remove('live');
+}
+
+// states: null (not paired), pending, connected, disconnected
+function show(next, text) {
+  state = next;
+  dropVideo();
+  say(text);
+  for (const element of document.querySelectorAll('.pairing')) element.hidden = state !== null;
+  $('join').hidden = state !== 'disconnected';
+  $('cancel').hidden = state !== 'pending' && state !== 'connected';
+  $('unpair').hidden = !token || state === 'pending';
+}
+
+function unpaired(text) {
+  token = null;
+  key = null;
+  attempt++;
+  localStorage.removeItem('token');
+  show(null, text);
+}
+
+async function answer({ sdp, offer }) {
+  dropVideo();
+  const peer = pc = new RTCPeerConnection();
+  peer.ontrack = ({ streams, receiver }) => {
+    if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
+    // Tracks arrive in separate streams (no lip-sync delay); one element plays both.
+    if (!video.srcObject) video.srcObject = new MediaStream();
+    video.srcObject.addTrack(receiver.track);
+  };
+  peer.ondatachannel = event => {
+    if (event.channel.label === 'moves') return void (moves = event.channel);
+    channel = event.channel;
+    channel.onopen = sendConfig;
+    channel.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.t === 'view') { view = message; layout(); }
+    };
+    // The host stopped sharing. It sends a new offer when it shares again.
+    channel.onclose = () => { if (pc === peer) { dropVideo(); say(t('guest.waitShare')); } };
+  };
+  peer.onconnectionstatechange = () => {
+    if (pc !== peer) return;
+    if (peer.connectionState === 'connected') {
+      document.body.classList.add('live');
+      layout();
+      sound(prefs.muted);
+      keepAwake();
+    }
+    if (peer.connectionState === 'failed') { say(t('guest.failed')); action('connect'); }
+  };
+  await peer.setRemoteDescription({ type: 'offer', sdp });
+  if (prefs.codec) {
+    const all = RTCRtpReceiver.getCapabilities?.('video')?.codecs || [];
+    const first = all.filter(c => c.mimeType.toUpperCase() === 'VIDEO/' + prefs.codec);
+    const transceiver = peer.getTransceivers().find(t => t.receiver.track.kind === 'video');
+    if (first.length) transceiver?.setCodecPreferences?.([...first, ...all.filter(c => !first.includes(c))]);
+  }
+  await peer.setLocalDescription();
+  await new Promise(done => {
+    if (peer.iceGatheringState === 'complete') return done();
+    peer.onicegatheringstatechange = () => peer.iceGatheringState === 'complete' && done();
+    setTimeout(done, 2000);
+  });
+  if (pc === peer) await post('/answer', { offer, sdp: peer.localDescription.sdp });
+}
+
+async function handle(message) {
+  if (message.token) {
+    token = message.token;
+    localStorage.setItem('token', token);
+  }
+  if (message.state === 'connected') show('connected', t('guest.waitShare'));
+  else if (message.state === 'disconnected') show('disconnected', t('guest.disconnected'));
+  else if (message.state === 'pending') show('pending', t('guest.pending'));
+  else if (message.state === 'rejected') unpaired(t('guest.rejected'));
+  else if (message.state === 'forgotten') unpaired(t('guest.forgotten'));
+  else if (message.sdp && state === 'connected') await answer(message);
+}
+
+// Join the host, then handle what it sends for as long as this attempt is current.
+async function join(credentials) {
+  const mine = ++attempt;
+  key = null;
+  try {
+    const response = await post('/join', credentials);
+    if (mine !== attempt) return;
+    if (response.status === 401) {  // the host forgot this device: a scanned code pairs it again
+      unpaired(t('guest.forgotten'));
+      return pairScanned();
+    }
+    if (response.status === 403) return say(t('guest.wrongPin'));
+    if (response.status === 429) return say(t('guest.tooMany'));
+    ({ key } = await response.json());
+    while (mine === attempt) {
+      const poll = await fetch('/poll', { headers: { 'X-Key': key } });
+      if (!poll.ok) throw new Error('session ended');
+      const message = await poll.json();
+      if (mine === attempt) await handle(message);
+    }
+  } catch (error) {
+    if (mine !== attempt) return;
+    console.error(error);
+    dropVideo();
+    say(t('guest.retrying'));
+    await sleep(2000);
+    if (mine !== attempt) return;
+    if (token) join({ token, standby: state === 'disconnected' });
+    else show(null, t('guest.lost'));
+  }
+}
+
+// A scanned QR code puts the PIN after the #. It is used once and taken off the address.
+let scanned = null;
+function takeCode() {
+  scanned = new URLSearchParams(location.hash.slice(1)).get('pin');
+  if (scanned) history.replaceState(null, '', location.pathname + location.search);
+}
+takeCode();
+// Only the part after # differs, so the browser does not reload the page for it.
+addEventListener('hashchange', () => { takeCode(); if (state === null) pairScanned(); });
+function pairScanned() {
+  const pin = scanned;
+  scanned = null;
+  if (!/^\d{6}$/.test(pin)) return;
+  $('pin').value = pin;
+  join({ pin, name: $('name').value });
+}
+
+$('form').onsubmit = event => {
+  event.preventDefault();
+  if (state !== null) return;
+  if (!/^\d{6}$/.test($('pin').value)) return say(t('guest.pinDigits'));
+  localStorage.setItem('name', $('name').value);
+  fullscreen();
+  join({ pin: $('pin').value, name: $('name').value });
+};
+$('join').onclick = () => { fullscreen(); action('connect'); };
+$('cancel').onclick = $('leave').onclick = async () => {
+  if (state === 'pending') {
+    await action('disconnect');
+    attempt++;
+    show(null, t('guest.cancelled'));
+  } else action('disconnect');
+};
+$('unpair').onclick = async () => { await action('unpair'); unpaired(t('guest.forgotten')); };
+addEventListener('pagehide', () => {
+  if (key) fetch('/guest', { method: 'POST', keepalive: true, headers: { 'X-Key': key }, body: '{"action":"leave"}' });
+});
+
+show(token ? 'disconnected' : null, '');
+if (token) { $('join').hidden = true; say(t('guest.connecting')); join({ token }); }
+else pairScanned();
+</script>
+</html>

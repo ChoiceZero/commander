@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T3 Code's light colours. -->
+<resources>
+    <color name="primary">#1B4ED8</color>
+    <color name="muted">#71717B</color>
+    <color name="found">#16A34A</color>
+    <color name="primary_container">#DCE5FF</color>
+    <color name="on_primary_container">#0B2070</color>
+    <color name="on_secondary_container">#0B2070</color>
+    <color name="background">#FCFCFC</color>
+    <color name="on_background">#18181B</color>
+    <color name="lowest">#FFFFFF</color>
+    <color name="low">#FFFFFF</color>
+    <color name="container">#F7F7F8</color>
+    <color name="high">#F1F1F3</color>
+    <color name="highest">#E9E9EC</color>
+    <color name="outline">#A1A1AA</color>
+    <color name="outline_variant">#E4E4E7</color>
+    <color name="error">#E7000B</color>
+</resources>

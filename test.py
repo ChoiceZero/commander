@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Self-check for pairing, connection controls, signalling and input: python3 test.py"""
+import ctypes
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+import urllib.error
+import urllib.request
+import xml.dom.minidom
+from pathlib import Path
+
+import bundle
+import guest as guest_app
+import inputs
+import prefs
+import qr
+import server as commander
+import ui
+
+
+class FakeInput:
+    def __init__(self):
+        self.events = []
+
+    def move(self, x, y):
+        self.events.append(("move", x, y))
+
+    def button(self, button, down):
+        self.events.append(("button", button, down))
+
+    def scroll(self, dx, dy):
+        self.events.append(("scroll", dx, dy))
+
+    def key(self, name, down):
+        self.events.append(("key", name, down))
+
+    def text(self, text):
+        self.events.append(("text", text))
+
+    def touch(self, slot, x, y, down):
+        self.events.append(("touch", slot, x, y, down))
+
+    def lift(self):
+        self.events.append(("lift",))
+
+
+def start(store, tls=None):
+    srv = commander.Server(("127.0.0.1", 0), FakeInput(), "test", "192.0.2.1", store, tls)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def call(path, data=None, key=None, headers=None):
+    headers = {**({"X-Key": key} if key else {}), **(headers or {})}
+    body = None if data is None else json.dumps(data).encode()
+    url = f"http://127.0.0.1:{srv.server_address[1]}{path}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=5) as r:
+            raw = r.read()
+            return r.status, json.loads(raw) if r.headers["Content-Type"] == "application/json" and raw else raw
+    except urllib.error.HTTPError as error:
+        return error.code, None
+
+
+def inject(*events, key=None, host=None):
+    """Send events over the input socket, as the host app does. Returns the HTTP status."""
+    port = srv.server_address[1]
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(f"GET /input?key={srv.host_key if key is None else key} HTTP/1.1\r\n"
+                     f"Host: {host or f'localhost:{port}'}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                     "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n".encode())
+        reply = sock.recv(1000)
+        status = int(reply.split()[1])
+        if status != 101:
+            return status
+        assert b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in reply  # the example key and answer from RFC 6455
+        for event in events:
+            data, mask = json.dumps(event).encode(), b"\x01\x02\x03\x04"
+            size = bytes([0x80 | len(data)]) if len(data) < 126 else b"\xfe" + len(data).to_bytes(2, "big")
+            sock.sendall(b"\x81" + size + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data)))
+        sock.sendall(b"\x88\x80" + bytes(4))  # close
+        assert sock.recv(100) == b""  # the server has handled everything before it hangs up
+    return status
+
+
+def devices():
+    return call("/devices?since=-1", key=srv.host_key)[1]["devices"]
+
+
+def control(action, device_id):
+    return call("/control", {"action": action, "id": device_id}, srv.host_key)[0]
+
+
+def guest(action, key):
+    return call("/guest", {"action": action}, key)[0]
+
+
+def event(key):
+    return call("/poll", key=key)[1]
+
+
+store = Path(tempfile.mkdtemp()) / "devices.json"
+srv = start(store)
+
+# host page and host endpoints are closed to rebound names and to keyless requests
+page = f"/host?key={srv.host_key}"
+assert call(page)[0] == 200
+assert call("/host")[0] == 404
+assert call(page, headers={"Host": "evil.example"})[0] == 404
+click = {"t": "down", "b": 0, "x": 2, "y": -1}
+assert inject(click, key="") == 404
+assert inject(click, host="evil.example") == 404
+assert srv.backend.events == []
+
+assert call("/icon.svg")[1].startswith(b"<svg ")
+
+# the pairing QR code: for the host app only, and only for this computer's own addresses
+address = srv.addresses()[0]
+assert call(f"/qr.svg?key={srv.host_key}&address={address}")[1].startswith(b"<svg ")
+assert call(f"/qr.svg?key=x&address={address}")[0] == 404
+assert call(f"/qr.svg?key={srv.host_key}&address=evil.example")[0] == 404
+assert call(f"/qr.svg?key={srv.host_key}&address={address}", headers={"Host": "evil.example"})[0] == 404
+assert srv.pairing_link("192.0.2.1") == f"http://192.0.2.1:{srv.server_address[1]}/#pin={srv.pin}"
+# This drawing was read back with a real QR reader (zxing-cpp); the hash keeps it that way.
+drawn = qr.matrix("https://192.168.1.40:8080/#pin=012345&fp=" + "AB" * 32)
+drawn = "".join("1" if dark else "0" for row in drawn for dark in row)
+assert hashlib.sha256(drawn.encode()).hexdigest() == "bcdd1ced9ab1a79c0ee60cf3410604a6a52cff25b53e5ee294dcdbbba6931af4"
+
+assert call("/devices?since=-1", key=srv.host_key)[1]["addresses"] == srv.addresses()
+
+# a new device waits for Accept and can do nothing for itself
+status, joined = call("/join", {"pin": srv.pin, "name": "Phone"})
+assert status == 200
+key = joined["key"]
+assert event(key) == {"state": "pending"}
+assert guest("connect", key) == 409
+assert inject(click, key=key) == 404
+assert call("/devices", key=key)[0] == 404
+assert call("/control", {"action": "accept", "id": "x"}, key)[0] == 403
+[device] = devices()
+assert device["name"] == "Phone" and device["state"] == "pending" and not device["paired"]
+
+# accept pairs it
+assert control("accept", device["id"]) == 200
+accepted = event(key)
+assert accepted["state"] == "connected"
+token = accepted["token"]
+assert token not in store.read_text() and devices()[0]["paired"]
+
+# signalling round trip, with *.local addresses replaced
+sdp = "a=candidate:1 1 udp 2113937151 1234-abcd.local 5000 typ host\r\n"
+assert call("/offer", {"to": device["id"], "offer": "o1", "sdp": sdp}, srv.host_key)[0] == 200
+offer = event(key)
+assert " 192.0.2.1 5000 " in offer["sdp"] and offer["offer"] == "o1"
+assert call("/answer", {"offer": "o1", "sdp": sdp}, key)[0] == 200
+answer = devices()[0]["answer"]
+assert answer["offer"] == "o1" and ".local" not in answer["sdp"]
+
+# input is clamped
+assert inject({"t": "scroll"}, {"t": "scroll", "dx": 0, "dy": 99, "pad": "x" * 200}, click) == 101
+assert srv.backend.events == [("scroll", 0, 20), ("move", 1.0, 0.0), ("button", 0, True), ("lift",)]  # bad one skipped
+
+# multi-touch: ten fingers, clamped, and nothing stays down once the host app is gone
+srv.backend.events.clear()
+finger = {"t": "touch", "i": 1, "x": 2, "y": 0.5, "down": True}
+assert inject(finger, {**finger, "t": "slide", "i": 9}, {**finger, "i": 10}, {**finger, "i": -1}) == 101
+assert srv.backend.events == [("touch", 1, 1.0, 0.5, True), ("touch", 9, 1.0, 0.5, None), ("lift",)]
+
+
+class Frames(inputs.Touches):
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def _frame(self, slot, phase):
+        self.seen.append((slot, phase, len(self.fingers)))
+
+
+screen = Frames()
+screen.touch(0, 0, 0, None)  # a slide without a press is dropped, as is a lift
+screen.touch(0, 0, 0, False)
+screen.touch(0, 0, 0, True)
+screen.touch(1, 0, 0, True)
+screen.touch(0, 1, 1, None)
+screen.touch(0, 1, 1, False)
+screen.touch(0, 1, 1, None)  # late
+screen.lift()
+assert screen.seen == [(0, "down", 1), (1, "down", 2), (0, "move", 2), (0, "up", 2), (1, "up", 1)]
+assert not screen.fingers
+if ctypes.sizeof(ctypes.c_void_p) == 8:
+    assert ctypes.sizeof(inputs.TouchInfo) == 144 and inputs.TouchInfo.touch_flags.offset == 96
+
+# disconnect and connect, from both sides; each connect gets a new epoch
+epoch = devices()[0]["epoch"]
+assert control("disconnect", device["id"]) == 200
+assert event(key) == {"state": "disconnected"}
+assert call("/offer", {"to": device["id"], "offer": "o2", "sdp": sdp}, srv.host_key)[0] == 200
+assert control("connect", device["id"]) == 200
+assert event(key) == {"state": "connected"}  # the offer made while disconnected was not delivered
+assert devices()[0]["epoch"] > epoch
+assert guest("disconnect", key) == 200 and devices()[0]["state"] == "disconnected"
+assert guest("connect", key) == 200 and devices()[0]["state"] == "connected"
+assert guest("leave", key) == 200 and devices()[0]["state"] == "offline"
+
+# the pairing survives a server restart, with no PIN and no Accept
+srv.shutdown()
+srv = start(store)
+assert devices()[0]["state"] == "offline"
+assert call("/join", {"token": "nope"})[0] == 401
+key = call("/join", {"token": token, "standby": True})[1]["key"]
+assert devices()[0]["state"] == "disconnected"
+again = call("/join", {"token": token})[1]["key"]
+assert len(devices()) == 1 and devices()[0]["state"] == "connected"
+assert call("/poll", key=key)[0] == 403  # replaced by the newer session
+
+# forget ends the pairing
+assert control("forget", devices()[0]["id"]) == 200
+event(again)
+assert event(again) == {"state": "forgotten"}
+assert devices() == [] and call("/join", {"token": token})[0] == 401
+
+# reject, and cancelling a request
+key = call("/join", {"pin": srv.pin})[1]["key"]
+assert control("reject", devices()[0]["id"]) == 200
+event(key)
+assert event(key) == {"state": "rejected"} and devices() == []
+key = call("/join", {"pin": srv.pin})[1]["key"]
+assert guest("disconnect", key) == 200 and devices() == []
+
+# wrong PINs lock the address out, even for the right PIN afterwards
+wrong = "000000" if srv.pin != "000000" else "111111"
+assert [call("/join", {"pin": wrong})[0] for _ in range(5)] == [403] * 5
+assert call("/join", {"pin": srv.pin})[0] == 429
+srv.shutdown()
+
+# addresses typed into the guest app
+assert guest_app.parse(" 192.168.1.5 ") == ("192.168.1.5", 8080)
+assert guest_app.parse("https://pc.local:9000/") == ("pc.local", 9000)
+assert guest_app.parse("a b") is None and guest_app.parse("--flag") is None
+
+# new PIN unlocks, quit stops; only the host may do either
+srv = start(store)
+assert call("/admin", {"action": "newpin"})[0] == 403
+srv.failures["127.0.0.1"] = 9
+old = srv.pin
+assert call("/admin", {"action": "newpin"}, srv.host_key)[0] == 200 and not srv.failures
+assert call("/admin", {"action": "monitor", "size": "1x1; rm"}, srv.host_key)[0] == 409
+
+# without encryption no key or text is accepted, the mouse still is
+typing = [{"t": "key", "code": "KeyA", "down": True}, {"t": "text", "text": "hi"}]
+assert inject(*typing) == 101 and srv.backend.events == [("lift",)]
+assert call("/admin", {"action": "quit"}, srv.host_key)[0] == 200
+
+# discovery
+listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+listener.bind(("127.0.0.1", commander.DISCOVERY_PORT))
+threading.Thread(target=commander.answer_discovery, args=(1234, False, listener), daemon=True).start()
+assert "127.0.0.1:1234" in guest_app.discover(["127.0.0.1"], wait=0.5)
+
+# keyboard layouts: every key has a code, and text is typed with the host's layout
+assert inputs.KEYCODES["KeyA"] == 30 and inputs.KEYCODES["ArrowUp"] == 103
+try:
+    spanish = inputs.key_table("es")
+except OSError:
+    print("skipped layout check: no libxkbcommon")
+else:
+    assert spanish["ñ"] == (39, ()) and spanish["@"] == (3, (100,))
+    assert len(list(inputs.keystrokes(spanish, "á"))) == 2  # dead key, then a
+    assert list(inputs.keystrokes(spanish, "\U0001F600")) == []
+
+# the built app: its role is not passed on to the server, which would refuse it
+import commander as built  # noqa: E402
+seen, arguments = [], sys.argv
+for sys.argv in (["commander", "host", "--port", "9000"], ["commander", "--port", "9000"]):
+    sys.modules["host"] = types.SimpleNamespace(main=lambda: seen.append(sys.argv[1:]))
+    built.main()
+sys.argv = arguments
+del sys.modules["host"]
+assert seen == [["--port", "9000"]] * 2
+
+# autostart entries
+if sys.platform == "linux":
+    os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
+    entry = commander.autostart("commander-test", ["/a b/server.py"], True)
+    assert '"/a b/server.py"' in entry.read_text()
+    assert not commander.autostart("commander-test", [], False).exists()
+
+# encryption: one port, guests are sent to HTTPS, and typing works
+if not shutil.which("openssl"):
+    print("skipped encryption check: no openssl")
+else:
+    folder = Path(tempfile.mkdtemp())
+    tls = commander.load_tls(folder)
+    assert (folder / "tls.key").stat().st_mode & 0o077 == 0 or os.name == "nt"
+    srv = start(folder / "devices.json", tls)
+    port = srv.server_address[1]
+    assert srv.pairing_link("192.0.2.1") == f"https://192.0.2.1:{port}/#pin={srv.pin}&fp={tls[1]}"
+    assert call("/join", {"pin": srv.pin}, headers={"Host": "192.0.2.1"})[0] == 403  # plain HTTP guest
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as plain:
+        plain.sendall(b"GET /?name=x HTTP/1.1\r\nHost: 192.0.2.1:8080\r\nConnection: close\r\n\r\n")
+        assert b"Location: https://192.0.2.1:8080/?name=x" in plain.recv(500)
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    with urllib.request.urlopen(f"https://127.0.0.1:{port}/", context=context, timeout=5) as page_:
+        assert b"<title>Commander</title>" in page_.read()
+    assert inject(*typing) == 101  # the host app itself stays on localhost
+    assert srv.backend.events == [("key", "KeyA", True), ("text", "hi"), ("lift",)]
+    # the guest app sees the same certificate and computes the same key hash as openssl
+    der = guest_app.certificate("127.0.0.1", port)
+    assert hashlib.sha256(der).hexdigest().upper() == tls[1]
+    public = subprocess.run(["openssl", "x509", "-in", folder / "tls.crt", "-pubkey", "-noout"],
+                            capture_output=True, check=True).stdout
+    spki = subprocess.run(["openssl", "pkey", "-pubin", "-outform", "DER"], input=public,
+                          capture_output=True, check=True).stdout
+    assert guest_app.spki_hash(der) == base64.b64encode(hashlib.sha256(spki).digest()).decode()
+    srv.shutdown()
+# an AppImage starts again through its own file, not the mount that goes away; another's variables are ignored
+os.environ.update(APPIMAGE="/apps/Commander-Guest.AppImage", APPDIR=str(Path(sys.executable).parent))
+assert commander.program() == sys.executable  # from source
+sys.frozen = True
+assert commander.command("guest") == ["/apps/Commander-Guest.AppImage", "guest"]
+os.environ["APPDIR"] = "/tmp/.mount_someone-else"
+assert commander.program() == sys.executable
+del sys.frozen, os.environ["APPIMAGE"], os.environ["APPDIR"]
+
+# languages: every one has every key, with the same placeholders
+tables = bundle.strings()
+assert set(tables) == {"en", "es", "ca", "fr", "de"}
+placeholders = lambda text: sorted(re.findall(r"\{\w+\}|%[ds]", text))
+for lang, table in tables.items():
+    assert set(table) == set(tables["en"]), (lang, set(table) ^ set(tables["en"]))
+    for key, text in table.items():
+        assert text and placeholders(text) == placeholders(tables["en"][key]), (lang, key)
+# every key the code asks for exists
+for source in ("common.js", "view.html", "host.html", "pages.html", "host.py", "guest.py", "ui.py", "server.py"):
+    text = Path(__file__).with_name(source).read_text(encoding="utf-8")
+    for key in re.findall(r"""(?:\bt\(|data-i18n(?:-[a-z-]+)?=|"code": |button\()['"]([a-z]+(?:\.[a-zA-Z_]+)+)['"]""", text):
+        assert key in tables["en"], (source, key)
+
+# the pages: served whole, offline, with the license and no marker left
+srv = start(Path(tempfile.mkdtemp()) / "devices.json")
+pages = call("/pages")[1].decode()
+assert "GNU GENERAL PUBLIC LICENSE" in pages and not re.search(r"__[A-Z]+__", pages)
+assert call("/common.js")[1].decode().startswith("const APP = {")
+srv.shutdown()
+
+# the Android builds' strings
+folder = Path(tempfile.mkdtemp())
+bundle.android_strings(folder)
+assert sorted(path.name for path in folder.iterdir()) == ["values", "values-ca", "values-de", "values-es", "values-fr"]
+assert '<string name="hosts">%d hosts found</string>' in (folder / "values" / "strings.xml").read_text(encoding="utf-8")
+for path in folder.glob("*/strings.xml"):
+    xml.dom.minidom.parse(str(path))
+
+# desktop settings: only known keys of the right type come in, and pins never go out
+os.environ.pop("XDG_CONFIG_HOME", None)
+prefs.DATA = Path(tempfile.mkdtemp())
+prefs.autostart = lambda *a: None
+prefs.save("guest", address="pc.local", pins={"pc.local:8080": "AA"})
+prefs.save("settings", lang="fr", theme="light")
+assert prefs.language() == "fr" and prefs.t("connect") == tables["fr"]["connect"] and prefs.dark() is False
+exported = prefs.export_text()
+assert "pc.local" in exported and "pins" not in exported and '"AA"' not in exported
+wanted = prefs.parse_import(exported)
+assert wanted["guest"] == {"address": "pc.local"}
+for bad in ("", "[]", "{}", '{"app":"commander","formatVersion":1}',
+            '{"app":"commander","formatVersion":1,"desktop":{"guest":{"pins":{}}}}',
+            '{"app":"commander","formatVersion":1,"desktop":{"guest":{"boot":"yes"}}}',
+            '{"app":"commander","formatVersion":1,"desktop":{"other":{}}}', "x" * 100_001):
+    assert prefs.parse_import(bad) == "data.invalid", bad[:60]
+assert prefs.parse_import('{"app":"commander","formatVersion":2}') == "data.newer"
+prefs.apply_import({"guest": {"auto": True}}, replace=True)
+assert prefs.read("guest") == {"pins": {"pc.local:8080": "AA"}, "auto": True} and prefs.read("settings") == {}
+entries = {}
+prefs.autostart = lambda name, arguments, on: entries.__setitem__(name, on)
+prefs.apply_import({"host": {"boot": True}}, replace=False)
+assert entries["commander-host"] is True
+prefs.apply_import({}, replace=True)
+assert entries.pop("commander-host") is False
+prefs.apply_import({}, replace=False)
+assert "commander-host" not in entries  # never ticked here: the command line's entry stays
+prefs.clear()
+assert not any(prefs.DATA.iterdir())
+
+# update check: nightly sorts below its release, and 0.0.10 above 0.0.9
+if shutil.which("node"):
+    script = Path(__file__).with_name("common.js").read_text(encoding="utf-8")
+    functions = script[script.index("function rank("):script.index("async function releases(")]
+    subprocess.run(["node", "-e", functions + """
+const assert = require('assert');
+assert(newer('0.0.10', '0.0.9') && newer('0.0.2', '0.0.2-nightly.3') && newer('0.0.2-nightly.10', '0.0.2-nightly.9'));
+assert(!newer('0.0.1', '0.0.1') && !newer('0.0.2-nightly.1', '0.0.2') && !newer('junk', '0.0.1'));"""], check=True)
+
+# release versions
+sys.path.insert(0, str(Path(__file__).with_name(".github") / "scripts"))
+assert [ui.positions(n) for n in (0, 1, 2, 3)] == [[], ["Card"], ["First", "Last"], ["First", "Middle", "Last"]]
+assert guest_app.grid("00112233445566778899").splitlines() == ["00 11 22 33   44 55 66 77", "88 99   "]
+
+import release  # noqa: E402
+assert release.plan([], [], "stable")["version"] == "0.0.1"
+assert release.plan(["0.0.1"], [], "nightly")["version"] == "0.0.2-nightly.1"
+assert release.plan(["0.0.1", "0.0.2-nightly.1"], [], "stable")["version"] == "0.0.2"
+
+# the control window's server: runs until its pipe closes
+with socket.socket() as free:
+    free.bind(("127.0.0.1", 0))
+    port = free.getsockname()[1]
+home = tempfile.mkdtemp()
+managed = subprocess.Popen([sys.executable, "-u", commander.__file__, "--managed", "--no-app", "--port", str(port)],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                           env={**os.environ, "HOME": home, "USERPROFILE": home})
+link = next(line for line in managed.stdout if line.startswith("Host app URL")).split()[-1]
+key = link.split("key=")[1]
+waiting = []
+poll = threading.Thread(target=lambda: waiting.append(json.loads(urllib.request.urlopen(urllib.request.Request(
+    f"http://127.0.0.1:{port}/devices?since=0", headers={"X-Key": key}), timeout=15).read())))
+poll.start()
+time.sleep(0.5)
+managed.stdin.close()
+assert managed.wait(10) == 0
+poll.join(5)
+assert waiting[0]["stopping"] is True
+with socket.socket() as closed:
+    assert closed.connect_ex(("127.0.0.1", port)) != 0
+print("ok")

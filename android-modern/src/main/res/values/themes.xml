@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 Expressive shapes, type and motion, in T3 Code's colours (palette.xml, light and dark). -->
+<resources>
+    <style name="Column">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+
+    <style name="Theme.Commander" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/on_secondary_container</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="colorOnBackground">@color/on_background</item>
+        <item name="colorSurface">@color/background</item>
+        <item name="colorOnSurface">@color/on_background</item>
+        <item name="colorOnSurfaceVariant">@color/muted</item>
+        <item name="colorSurfaceContainerLowest">@color/lowest</item>
+        <item name="colorSurfaceContainerLow">@color/low</item>
+        <item name="colorSurfaceContainer">@color/container</item>
+        <item name="colorSurfaceContainerHigh">@color/high</item>
+        <item name="colorSurfaceContainerHighest">@color/highest</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorOutlineVariant">@color/outline_variant</item>
+        <item name="colorError">@color/error</item>
+    </style>
+
+    <!-- One row of a segmented list: the corners are large at the ends of the list and small inside it. -->
+    <style name="Segment" parent="Widget.Material3.ListItemCardView.Segmented">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerHigh</item>
+    </style>
+</resources>

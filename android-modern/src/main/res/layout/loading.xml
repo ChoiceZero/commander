@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Over the black screen until the host's page has loaded. -->
+<com.google.android.material.loadingindicator.LoadingIndicator xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/loading"
+    style="@style/Widget.Material3.LoadingIndicator.Contained"
+    android:layout_width="96dp"
+    android:layout_height="96dp"
+    android:layout_gravity="center"
+    app:containerHeight="96dp"
+    app:containerWidth="96dp"
+    app:indicatorSize="72dp" />

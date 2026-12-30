@@ -1,0 +1,78 @@
+plugins { id 'com.android.application' version '9.5.3' }
+
+// The same local key as the classic app. Android only updates an app signed with the same key.
+// A release sets KEYSTORE, its passwords and alias, VERSION and VERSION_CODE.
+def key = file(System.getenv('KEYSTORE') ?: "${System.getProperty('user.home')}/.commander/android.keystore")
+
+def version = System.getenv('VERSION') ?: '0.0.0-dev'
+def generated = file("$buildDir/generated/shared")
+
+android {
+    namespace 'dev.commander.guest'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.commander.guest.modern'  // installs beside the classic app
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+        versionName version
+    }
+    // The icon and notification drawings are the classic app's own.
+    // The pages screen too, and the pages and strings that bundle.py generates for both apps.
+    sourceSets.main.java.srcDirs += '../android/shared'
+    sourceSets.main.res.srcDirs += ['../android/res', "$generated/res"]
+    sourceSets.main.assets.srcDirs += "$generated/assets"
+    signingConfigs {
+        local {
+            storeFile key
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: 'commander'
+            keyAlias System.getenv('KEY_ALIAS') ?: 'commander'
+            keyPassword System.getenv('KEY_PASSWORD') ?: System.getenv('KEYSTORE_PASSWORD') ?: 'commander'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (key.exists()) signingConfig signingConfigs.local
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// The licenses of the libraries in the APK, read from their POM files, for the Licenses page.
+def notices = file("$buildDir/generated/notices.txt")
+tasks.register('notices') {
+    outputs.file notices
+    outputs.upToDateWhen { false }
+    doLast {
+        def ids = configurations.releaseRuntimeClasspath.incoming.resolutionResult.allComponents*.id
+                .findAll { it instanceof ModuleComponentIdentifier }
+        def poms = dependencies.createArtifactResolutionQuery().forComponents(ids)
+                .withArtifacts(MavenModule, MavenPomArtifact).execute().resolvedComponents
+        def lines = poms.collect { component ->
+            def pom = new groovy.xml.XmlSlurper().parse(component.getArtifacts(MavenPomArtifact).first().file)
+            def names = pom.licenses.license*.name*.text().join(', ')
+            "${component.id.group}:${component.id.module}:${component.id.version}  ${names ?: 'see the project'}"
+        }.sort()
+        notices.text = lines.join('\n') + '\n\n' + file('../licenses/Apache-2.0.txt').text
+    }
+}
+
+tasks.register('shared', Exec) {
+    dependsOn 'notices'
+    def python = System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'
+    commandLine python, file('../bundle.py'), '--out', generated, '--version', version, '--notices', notices
+}
+preBuild.dependsOn 'shared'
+
+dependencies {
+    implementation 'com.google.android.material:material:1.14.0'
+    // The camera scanner. Works without Google Play services, unlike Google's own code scanner.
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    testImplementation 'junit:junit:4.13.2'
+}

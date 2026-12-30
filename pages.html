@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commander</title>
+<style>
+__STYLE__
+  main { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 3rem; overflow-wrap: anywhere; }
+  /* margins, not `gap`: old Android WebViews ignore it in flex boxes */
+  header { display: flex; align-items: center; }
+  header button { margin-left: auto; }
+  header img { width: 2.25rem; height: 2.25rem; margin-right: .75rem; }
+  nav { display: flex; flex-wrap: wrap; margin: 1rem 0; }
+  nav a { margin: 0 .25rem .25rem 0; padding: .45rem 1rem; border-radius: 1.25rem; background: var(--card); text-decoration: none; color: var(--fg); }
+  nav a[aria-current] { background: var(--primary); color: #fff; }
+  .card { margin: .75rem 0; }
+  .card > * { padding: .75rem 1rem; margin: 0; }
+  .card > .field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; min-height: 4rem; }
+  .card > * + * { margin-top: 2px; }
+  .row { gap: 0; }
+  .row > button { margin: 0 .5rem .5rem 0; }
+  .links { display: flex; flex-wrap: wrap; }
+  .links a { margin: 0 1.25rem .5rem 0; }
+  pre { white-space: pre-wrap; font-size: .75rem; line-height: 1.4; }
+  article h2 { font-size: 1rem; color: var(--fg); margin-top: 1.5rem; }
+  article h3 { font-size: .9rem; }
+  input[type=file] { display: none; }
+</style>
+<script>
+__SCRIPT__
+</script>
+<main>
+  <header><img src="__ICON__" alt=""><h1>Commander</h1><button id="back" data-i18n="page.back"></button></header>
+  <nav></nav>
+  <article id="page"></article>
+</main>
+<script>
+const DOCS = __DOCS__, LICENSE = __LICENSE__, NOTICES = __NOTICES__, ICON = document.querySelector('header img').src;
+// The Android apps offer this bridge to this page only; it is never given to a host's pages.
+const native = window.Native;
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+const role = native ? 'app' : local && sessionStorage.getItem('hostKey') ? 'host' : 'guest';
+const SECTIONS = ['about', 'help', 'tutorials', 'setup', 'settings', 'changelog', 'privacy', 'licenses'];
+const page = document.getElementById('page');
+
+function el(tag, properties = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children.filter(c => c !== null && c !== false));
+  return node;
+}
+const link = (text, href) => el('a', { textContent: text, href, ...(href[0] === '#' ? {} : { target: '_blank', rel: 'noopener' }) });
+const button = (key, onclick, className = '') => el('button', { textContent: t(key), onclick, className });
+const card = (...rows) => el('div', { className: 'card' }, ...rows);
+const field = (label, control) => el('label', { className: 'field' }, el('span', { textContent: label }), control);
+function choice(value, options, onchange) {
+  const select = el('select', { onchange: () => onchange(select.value) }, ...options.map(([v, text]) => new Option(text, v)));
+  select.value = value;
+  return select;
+}
+
+function markdown(text) {
+  const escape = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const inline = s => escape(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  let html = '', list = '', code = false;
+  const close = () => { if (list) html += `</${list}>`; list = ''; };
+  for (const line of text.split('\n')) {
+    if (line.startsWith('```')) { close(); html += code ? '</pre>' : '<pre>'; code = !code; continue; }
+    if (code) { html += escape(line) + '\n'; continue; }
+    const heading = /^(#{1,3}) (.*)/.exec(line), item = /^(-|\d+\.) (.*)/.exec(line);
+    if (item) {
+      const kind = item[1] === '-' ? 'ul' : 'ol';
+      if (list !== kind) { close(); html += `<${kind}>`; list = kind; }
+      html += `<li>${inline(item[2])}</li>`;
+      continue;
+    }
+    close();
+    if (heading) html += `<h${heading[1].length + 1}>${inline(heading[2])}</h${heading[1].length + 1}>`;
+    else if (line.trim()) html += `<p>${inline(line)}</p>`;
+  }
+  close();
+  return el('div', { innerHTML: html });
+}
+const doc = name => markdown((DOCS[LANG] || DOCS.en)[name]);
+
+// ---- settings that both the browser and the Android apps have ----
+const state = () => native ? JSON.parse(native.state()) : { theme: pref('theme'), lang: pref('lang') };
+function setLook(name, value) {
+  if (native) {
+    native.set(name, value);
+    query.set(name, value);
+    location.search = query;
+  } else {
+    localStorage.setItem(name, value);
+    location.reload();
+  }
+}
+const languageField = () => field(t('settings.language'),
+  choice(LANG, Object.keys(STRINGS).map(l => [l, STRINGS[l]['language.name']]), v => setLook('lang', v)));
+const themeField = () => field(t('settings.theme'),
+  choice(state().theme || '', [['', t('settings.system')], ['light', t('theme.light')], ['dark', t('theme.dark')]], v => setLook('theme', v)));
+
+// ---- export, import, clear. Never the pairing token, PINs or certificates. ----
+const KEYS = /^(name|lang|theme|prefs|updates|device:[0-9a-f]{16})$/;
+const APP_KEYS = { auto: 'boolean', background: 'boolean', address: 'string', theme: 'string', lang: 'string' };
+function collect() {
+  const settings = {};
+  for (const key of Object.keys(localStorage)) if (KEYS.test(key)) settings[key] = localStorage.getItem(key);
+  const data = { app: 'commander', formatVersion: 1, exportedAt: new Date().toISOString(), settings };
+  if (native) data.native = Object.fromEntries(Object.keys(APP_KEYS).map(k => [k, state()[k]]));
+  return data;
+}
+const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
+function valid(key, value) {
+  if (!KEYS.test(key) || typeof value !== 'string' || value.length > 2000) return false;
+  if (key === 'name') return value.length <= 40;
+  if (key === 'lang') return value in STRINGS;
+  if (key === 'theme') return ['', 'light', 'dark'].includes(value);
+  if (key === 'updates') return ['on', 'off'].includes(value);
+  try {
+    const parsed = JSON.parse(value);
+    return record(parsed) && Object.values(parsed).every(v => ['string', 'number', 'boolean'].includes(typeof v));
+  } catch { return false; }
+}
+// The data, or the key of the message saying why not. Everything is checked before anything changes.
+function parseImport(text) {
+  let data;
+  try { data = text.length <= 100000 && JSON.parse(text); } catch { data = null; }
+  if (!record(data) || data.app !== 'commander' || !Number.isInteger(data.formatVersion)) return 'data.invalid';
+  if (data.formatVersion > 1) return 'data.newer';
+  if (!record(data.settings) || !Object.entries(data.settings).every(([k, v]) => valid(k, v))) return 'data.invalid';
+  if (data.native !== undefined && !(record(data.native) && Object.entries(data.native).every(
+    ([k, v]) => k in APP_KEYS && typeof v === APP_KEYS[k] && String(v).length <= 200))) return 'data.invalid';
+  return data;
+}
+function apply(data, replace) {
+  if (replace) for (const key of Object.keys(localStorage)) if (KEYS.test(key)) localStorage.removeItem(key);
+  for (const [key, value] of Object.entries(data.settings)) localStorage.setItem(key, value);
+  if (native) for (const [key, value] of Object.entries(data.native || {})) native.set(key, String(value));
+}
+function download() {
+  const text = JSON.stringify(collect(), null, 2);
+  if (native) return native.export(text);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  el('a', { href: url, download: 'commander-settings.json' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// Called with the chosen file's text, by the file picker or by the Android app.
+function imported(text) {
+  const data = parseImport(text), box = document.getElementById('asked');
+  if (typeof data === 'string') return void box.replaceChildren(el('p', { textContent: t(data), role: 'alert' }));
+  const done = replace => () => {
+    apply(data, replace);
+    box.replaceChildren(el('p', { textContent: t('data.imported'), role: 'status' }));
+  };
+  box.replaceChildren(el('div', { className: 'row' }, button('data.merge', done(false)), button('data.replace', done(true)),
+    button('cancel', () => box.replaceChildren())));
+}
+async function clearData() {
+  if (!confirm(t({ app: 'data.confirmApp', host: 'data.confirmHost', guest: 'data.confirmGuest' }[role]))) return;
+  if (role === 'host') {
+    const headers = { 'X-Key': sessionStorage.getItem('hostKey'), 'Content-Type': 'application/json' };
+    const { devices } = await (await fetch('/devices?since=-1', { headers })).json();
+    for (const { id } of devices)
+      await fetch('/control', { method: 'POST', headers, body: JSON.stringify({ action: 'forget', id }) });
+  }
+  if (native) native.clear();
+  localStorage.clear();
+  document.getElementById('asked').replaceChildren(el('p', { textContent: t('data.cleared'), role: 'status' }));
+}
+
+// ---- update check ----
+function updateBox() {
+  const result = el('p', { role: 'status' });
+  const check = async () => {
+    if (!rank(APP.version)) return void (result.textContent = t('update.dev'));
+    try {
+      const found = newest(await releases());
+      result.replaceChildren(found ? link(t('update.available', { version: found.tag }), found.url) : t('update.current'));
+    } catch (error) {
+      console.error(error);
+      result.textContent = t('update.failed');
+    }
+  };
+  return el('div', {}, button('update.check', check), result);
+}
+
+const PAGES = {
+  about() {
+    const copy = button('about.copy', async () => {
+      await navigator.clipboard?.writeText(APP.version).then(() => { copy.textContent = t('about.copied'); }, () => {});
+    });
+    return [
+      el('p', { textContent: t('about.description') }),
+      card(el('div', { className: 'field' }, el('span', { textContent: `${t('about.version')} ${APP.version}` }), copy),
+           el('div', { className: 'field' }, updateBox())),
+      el('h2', { textContent: t('about.developers') }),
+      card(...APP.developers.map(d => el('p', { className: 'field' }, link(d.name, d.url)))),
+      el('h2', { textContent: t('about.support') }),
+      card(el('p', { className: 'field links' }, ...APP.support.map(s => link(s.name, s.url)))),
+      el('p', { className: 'links' }, link(t('about.source'), APP.repository), link(t('report'), bugLink()),
+         link(t('nav.changelog'), '#changelog'), link(t('nav.licenses'), '#licenses'), link(t('nav.privacy'), '#privacy')),
+      el('p', { className: 'muted', textContent: t('about.license') }),
+    ];
+  },
+  help: () => [doc('help'), el('p', {}, link(t('report'), bugLink()))],
+  tutorials: () => [doc('tutorials')],
+  privacy: () => [doc('privacy')],
+  setup() {
+    const finish = () => {
+      localStorage.setItem('setup', 'done');
+      leave();
+    };
+    const name = el('input', { maxLength: 40, value: pref('name'), oninput: () => localStorage.setItem('name', name.value) });
+    return [
+      el('h2', { textContent: t('setup.title') }),
+      el('p', { textContent: t('setup.' + role) }),
+      card(languageField(), themeField(), ...(role === 'guest' ? [field(t('guest.name'), name)] : [])),
+      el('div', { className: 'row' }, button('setup.done', finish, 'primary'), button('setup.skip', finish, 'ghost')),
+    ];
+  },
+  settings() {
+    const file = el('input', { type: 'file', accept: '.json,application/json',
+      onchange: async () => { if (file.files[0]) imported(await file.files[0].slice(0, 100001).text()); file.value = ''; } });
+    const daily = el('input', { type: 'checkbox', checked: pref('updates') === 'on',
+      onchange: () => localStorage.setItem('updates', daily.checked ? 'on' : 'off') });
+    const permissions = native ? ['camera', 'notifications'].filter(p => state()[p]).map(p => el('div', { className: 'field' },
+      el('span', { textContent: t('perm.' + p) }), el('span', { className: 'muted', textContent: t('perm.' + state()[p]) }))) : [];
+    return [
+      card(languageField(), themeField(), role === 'host' ? field(t('update.daily'), daily) : null),
+      permissions.length ? el('h2', { textContent: t('perm.title') }) : null,
+      permissions.length ? card(...permissions, el('p', { className: 'field' }, button('perm.open', () => native.settings()))) : null,
+      el('h2', { textContent: t('data.title') }),
+      el('p', { className: 'muted', textContent: t('data.note') }),
+      el('div', { className: 'row' }, button('data.export', download),
+        button('data.import', () => native ? native.load() : file.click()),
+        button('data.clear', () => clearData().catch(crashed), 'ghost danger'), file),
+      el('div', { id: 'asked' }),
+    ];
+  },
+  changelog() {
+    const list = el('div', {}, el('p', { className: 'muted', textContent: '…' }));
+    const show = (found, offline) => list.replaceChildren(
+      ...(offline ? [el('p', { textContent: t('changelog.offline'), role: 'status' })] : []),
+      ...(found.length ? found.map(r => card(el('p', { className: 'field' }, link(r.tag, r.url),
+        el('span', { className: 'muted', textContent: r.date })), el('pre', { textContent: r.notes })))
+        : offline ? [] : [el('p', { textContent: t('changelog.empty') })]));
+    releases().then(found => show(found), error => {
+      console.error(error);
+      show(JSON.parse(pref('releases') || '[]'), true);
+    });
+    return [list, el('p', {}, link(t('changelog.web'), APP.repository + '/releases'))];
+  },
+  licenses: () => [
+    el('h2', { textContent: t('licenses.own') }),
+    el('p', { textContent: t('about.license') }),
+    el('details', {}, el('summary', { textContent: APP.license }), el('pre', { textContent: LICENSE })),
+    el('h2', { textContent: t('licenses.other') }),
+    NOTICES ? el('pre', { textContent: NOTICES }) : el('p', { textContent: t('licenses.none') }),
+  ],
+};
+
+function show() {
+  const section = SECTIONS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'about';
+  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + section);
+  page.replaceChildren(...PAGES[section]().filter(Boolean));
+  scrollTo(0, 0);
+}
+// Back to where the pages were opened from.
+function leave() {
+  if (native) return native.close();
+  if (window.opener) return window.close();
+  location.href = sessionStorage.getItem('back') || '/';
+}
+translate();
+document.querySelector('nav').append(...SECTIONS.map(s => link(t('nav.' + s), '#' + s)));
+document.getElementById('back').onclick = leave;
+addEventListener('hashchange', show);
+show();
+</script>
+</html>

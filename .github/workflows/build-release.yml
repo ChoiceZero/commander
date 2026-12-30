@@ -1,0 +1,240 @@
+name: Build and publish
+
+# Shared by release.yml and prerelease.yml, so both ship the same build.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      bump:
+        type: string
+        default: patch
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      previous: ${{ steps.plan.outputs.previous }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      skip: ${{ steps.plan.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all tags and history
+      - id: plan
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
+        run: python3 .github/scripts/release.py plan --channel "$CHANNEL" --bump "$BUMP" | tee -a "$GITHUB_OUTPUT"
+
+  ci:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    uses: ./.github/workflows/ci.yml
+
+  desktop:
+    needs: [plan, ci]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # Linux on the oldest runner, so the app also starts on older distributions.
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+          - { name: windows-x64, os: windows-latest }
+          - { name: windows-arm64, os: windows-11-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x64, os: macos-15-intel }
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      NAME: Commander-${{ needs.plan.outputs.version }}-${{ matrix.name }}
+      GUEST: Commander-Guest-${{ needs.plan.outputs.version }}-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install Tk and rpmbuild
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libtk8.6 rpm
+      - name: Build
+        shell: bash
+        run: |
+          python -m pip install pyinstaller==6.22.3
+          python .github/scripts/package.py
+          mkdir release
+          case "$RUNNER_OS" in
+            Windows)
+              python .github/scripts/smoke.py dist/Commander.exe
+              dist/Commander-Guest.exe --check
+              cp dist/Commander.exe "release/$NAME.exe"
+              cp dist/Commander-Guest.exe "release/$GUEST-portable.exe" ;;
+            macOS)
+              python .github/scripts/smoke.py dist/Commander.app/Contents/MacOS/Commander
+              dist/Commander-Guest.app/Contents/MacOS/Commander-Guest --check
+              ditto -c -k --keepParent dist/Commander.app "release/$NAME.zip"
+              ditto -c -k --keepParent dist/Commander-Guest.app "release/$GUEST-portable.zip"
+              python .github/scripts/installers.py dist/Commander-Guest.app "release/$GUEST-setup.pkg" ;;
+            *)
+              python .github/scripts/smoke.py dist/Commander
+              cp LICENSE THIRD_PARTY.txt dist/
+              tar -czf "release/$NAME.tar.gz" -C dist Commander LICENSE THIRD_PARTY.txt
+              dist/Commander-Guest --check
+              python .github/scripts/linux_packages.py release ;;
+          esac
+
+      # Windows signing by SignPath Foundation, once the project is accepted and the variables are set.
+      - name: Say that Windows files are unsigned
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID == ''
+        run: echo "::warning::SignPath is not set up, so this .exe is not signed."
+      - name: Upload for signing
+        id: unsigned
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-${{ matrix.name }}
+          path: release/
+      - name: Sign with SignPath
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600 # someone has to approve each request
+          output-artifact-directory: signed
+      - name: Check the signature and take the signed file
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          Get-ChildItem signed -Filter *.exe | ForEach-Object {
+            if ((Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid') { throw "$($_.Name) is not signed" }
+            Copy-Item $_.FullName release -Force
+          }
+
+      # The setup program carries the guest signed above, then is signed itself.
+      # shortcut: the uninstaller inside stays unsigned; Inno's SignTool needs a certificate on this machine.
+      - name: Build the Windows setup program
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python .github/scripts/installers.py "release/$GUEST-portable.exe" "release/$GUEST-setup.exe"
+      - name: Upload the setup program for signing
+        id: unsigned-setup
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup-${{ matrix.name }}
+          path: release/*-setup.exe
+      - name: Sign the setup program
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+      - name: Check the setup program's signature and take it
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          Get-ChildItem signed-setup -Filter *.exe | ForEach-Object {
+            if ((Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid') { throw "$($_.Name) is not signed" }
+            Copy-Item $_.FullName release -Force
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
+
+  android:
+    needs: [plan, ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the commit count is the versionCode, which must keep rising
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build and sign both apps
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # Never release with a throwaway key: Android would refuse the next update.
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::The secret ANDROID_$name is missing. See README, Releases."; exit 1; }
+          done
+          export KEYSTORE="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          VERSION_CODE="$(git rev-list --count HEAD)"
+          export VERSION_CODE
+          ./android/build.sh
+          (cd android-modern && ./gradlew --no-daemon assembleRelease)
+          mkdir release
+          cp android/commander-guest.apk "release/commander-guest-$VERSION-android.apk"
+          cp android-modern/build/outputs/apk/release/*-release.apk "release/commander-guest-m3-$VERSION-android.apk"
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          for apk in release/*.apk; do "$build_tools/apksigner" verify --print-certs "$apk"; done
+      - name: Delete the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-android
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-files
+          pattern: build-*
+          merge-multiple: true # file names differ between the jobs
+      # Proof of where each file was built. GitHub offers it to public repositories only.
+      - uses: actions/attest-build-provenance@v4
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: release-files/*
+      - name: Publish
+        run: |
+          python3 .github/scripts/release.py notes --tag "$TAG" --previous "$PREVIOUS" > "$RUNNER_TEMP/notes.md"
+          mapfile -d '' files < <(find release-files -type f -print0)
+          gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRERELEASE"

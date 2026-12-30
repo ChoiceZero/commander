@@ -1,0 +1,17 @@
+__pycache__/
+android/build/
+*.apk
+*.idsig
+
+# built by .github/scripts/package.py
+build/
+dist/
+THIRD_PARTY.txt
+*.spec
+
+# signing keys and certificates never belong in the repository
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.p8

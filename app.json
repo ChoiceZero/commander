@@ -1,0 +1,15 @@
+{
+  "name": "Commander",
+  "version": "0.0.0-dev",
+  "description": "Use a phone, tablet or laptop as a second screen for your computer, over your local network.",
+  "repository": "https://github.com/ChoiceZero/commander",
+  "license": "GPL-3.0-only",
+  "developers": [
+    { "name": "Unax Martinez Llorente", "url": "https://github.com/ChoiceZero" },
+    { "name": "ChoiceZero", "url": "https://github.com/ChoiceZero" }
+  ],
+  "support": [
+    { "name": "GitHub Sponsors", "url": "https://github.com/sponsors/ChoiceZero" },
+    { "name": "Buy Me a Coffee", "url": "https://buymeacoffee.com/ChoiceZero" }
+  ]
+}
