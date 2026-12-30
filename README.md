@@ -81,6 +81,7 @@ If guests cannot connect, allow TCP port 8080 and UDP port 47811 (discovery) thr
 
 Each paired device also has its own **Display settings**:
 
+- **Its own monitor**, beside its name: extends the desktop onto it, see [Extend instead of mirror](#extend-instead-of-mirror).
 - **Share another screen with it**, so several devices act as separate monitors.
 - **Allow mouse and touch** and **Allow typing**, each on its own (both off: view only), and which monitor its touch lands on.
 - **Highest frame rate** and **Highest quality**: the most it gets, whatever it asks for.
@@ -189,11 +190,23 @@ Apple only installs signed apps: sign the `.ipa` with your own Apple ID. A free 
 
 ## Compress on the graphics chip (Linux)
 
-By default Chrome compresses the picture on the processor. On a Wayland desktop with an Intel chip that encodes VP8 (about 6th to 10th generation), `sender.py` does it with GStreamer on the chip instead. In a test at 1080p and 60 fps this took about a sixth of the processor time and gave a sharper picture, at about the same delay. On Ubuntu 26.04:
+By default Chrome compresses the picture on the processor. On a Wayland desktop, `sender.py` can do it with GStreamer on the graphics chip instead. In a test on an 8th generation Intel processor at 1080p and 60 fps this took about a sixth of the processor time and gave a sharper picture, at about the same delay. On Ubuntu 26.04:
 
 ```
 sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free
 ```
+
+The last package is only for Intel. What compresses then:
+
+| Graphics | Format on the chip |
+|-|-|
+| Intel, [7th to 10th generation](https://github.com/intel/media-driver#decodingencoding-features) | VP8 |
+| Intel, most from the 10th generation on | VP9. On the 11th, the kernel may need `i915.enable_guc=2` |
+| Intel Arc and Core Ultra | AV1, on some VP9 too |
+| AMD Radeon RX 7000 and newer, and processors with such graphics | AV1 |
+| NVIDIA, older AMD, ARM boards, virtual machines | none, so the processor does it: in the browser, or with one of the encoders below |
+
+Only the 8th generation Intel chip, NVIDIA and a computer without a video driver have been tried so far. `sender.py` tests each encoder when it starts, so one that fails is not used. With several graphics chips it takes one that compresses, and if that one cannot read what the other drew, the picture goes through normal memory. NVIDIA's own encoder (NVENC) is left out on purpose, but [you can bring it](docs/en/help.md#use-your-own-encoder): one small file makes H.264 on NVIDIA alone or beside another chip.
 
 Without these packages, or with **Encoder** set to **Browser**, Chrome does it as before. The Intel driver is free of charge, but parts of it are not open source.
 
@@ -219,13 +232,17 @@ Measured at 1080p with a limit of 20 Mbit/s, on a processor with 6 cores (time f
 
 It predicts only from the last picture and moves by whole pixels, so film takes more bits than it should. Automatic never picks it. `sender.py` loads it from `rust/target/release`, so build it first with `cargo build --release` in `rust/`.
 
-The encoders that come with Commander only make VP8, which is free of royalties. Please do not send one for H.264 or H.265: distributing those can cost license fees. People may bring their own H.264 encoder, and then it is up to them whether they may use it.
+The encoders that come with Commander only make VP8, VP9 and AV1. Google and the Alliance for Open Media license those without royalties; the company Sisvel does claim patents on VP9 and AV1 and asks device makers for fees. Please do not send one for H.264 or H.265: distributing those can cost license fees. People may bring their own H.264 encoder, and then it is up to them whether they may use it.
 
 ## Extend instead of mirror
 
-Sharing an existing screen mirrors it. To extend, add a virtual monitor and share that one.
+Sharing an existing screen mirrors it. To extend, turn on **Its own monitor** beside a device in the host app. The computer gains a monitor of that device's size, which comes when the device connects and goes when it leaves. Mouse, touch and keyboard work on it as before.
 
-Use **Add virtual monitor** in the host app, or `--extend`. The monitor goes away when the server stops.
+- **KDE Plasma (Wayland):** needs `python3-gi`. The desktop asks once whether to create the monitor; tick **Allow restoring** and it comes back by itself, with the place and scale you gave it. Touch and pen stay on that monitor.
+- **Others:** the monitor is made as described below.
+- **Who films it:** with [these packages](#compress-on-the-graphics-chip-linux) on KDE, nobody has to pick anything and the monitor turns with the device. Otherwise the browser asks which monitor to show, once per connection (**Start its monitor**), and a device that turned gets its new shape the next time.
+
+You can also add monitors yourself and share them: **Add virtual monitor** in the host app, or `--extend`. They go away when the server stops.
 
 - **KDE Plasma (Wayland):** install `krfb` first.
 - **GNOME (Wayland):** uses the system's own Python and GStreamer. If it fails on Debian or Ubuntu: `sudo apt install python3-gi gstreamer1.0-pipewire`.
@@ -246,10 +263,10 @@ Not matched:
 | Spacedesk | Commander |
 |-|-|
 | its own display driver on Windows and macOS | virtual monitors come from the Linux desktop, or on Windows from a separate driver that the host app fetches; none on macOS |
-| a new display appears by itself at the viewer's size and orientation | you add the monitor and pick it in the share dialog |
+| a new display appears by itself at the viewer's size and orientation | the same on KDE with GStreamer installed; elsewhere you pick the new monitor once per connection |
 | macOS host | view only, untested |
 | native iOS app | browser, or an app you sign yourself, not yet tried on a real iPhone |
-| touch lands on the right monitor by itself | with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
+| touch lands on the right monitor by itself | the same for a device's own monitor on KDE; otherwise, with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
 | chooses hardware or software encoding | the browser decides; you choose the format |
 | direct USB cable connection, which starts by itself | the same on Android with USB debugging and `adb`; USB tethering on iPhone |
 | app store releases (Google, Apple, Microsoft, Amazon) | you build or sideload |

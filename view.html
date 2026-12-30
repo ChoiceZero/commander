@@ -154,7 +154,7 @@ $('assist').onclick = () => { menu(false); window.open('/pages#help'); };
 
 // ---- picture: crop, rotation and flip come from the host's video wall settings ----
 let shape = null;  // the current layout, also used to map touches back onto the picture
-let room = {}, whole = 0, wide = true;  // what the on-screen keyboard leaves free, how high that is without it, and the way the screen is held
+let room = {}, whole = 0, wide = innerWidth > innerHeight;  // what the on-screen keyboard leaves free, how high that is without it, and the way the screen is held
 const focused = () => document.activeElement === typing;
 function measure() {
   const seen = window.visualViewport;  // on an iPhone, only this one gets smaller
@@ -222,8 +222,14 @@ function point(e) {
 const save = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 let refresh = 60;
 screenRate(rate => { refresh = rate; sendConfig(); });
-const sendConfig = () => send({ t: 'config', fps: +prefs.fps || refresh, mbps: +prefs.mbps, scale: +prefs.scale || 1, fit: prefs.scale === 'fit', hidden: document.hidden,
-  width: Math.round(screen.width * devicePixelRatio / 2) * 2, height: Math.round(screen.height * devicePixelRatio / 2) * 2 });
+// What this screen is like if it becomes a monitor of the host: its size, pictures a second and zoom.
+function ownScreen() {
+  const size = [screen.width, screen.height].map(n => Math.round(n * devicePixelRatio / 2) * 2);
+  if (mobile && wide !== size[0] > size[1]) size.reverse();  // an iPhone names its upright size however it is held
+  // A phone is closer to the eyes, and its page is zoomed for fingers.
+  return { width: size[0], height: size[1], fps: +prefs.fps || refresh, zoom: Math.max(1, Math.round(devicePixelRatio * (mobile ? .6 : 1) * 4) / 4) };
+}
+const sendConfig = () => send({ t: 'config', ...ownScreen(), mbps: +prefs.mbps, scale: +prefs.scale || 1, fit: prefs.scale === 'fit', hidden: document.hidden });
 $('wake').hidden = inApp || !navigator.wakeLock;  // the Android apps always keep the screen on
 const keyNames = keys => keys.replace('Control', t('key.ctrl')).replace('Shift', t('key.shift'));
 for (const option of document.querySelectorAll('[data-setting=exit] option:not([value])')) {
@@ -644,7 +650,7 @@ async function join(credentials) {
   const mine = ++attempt;
   key = null;
   try {
-    const response = await post('/join', credentials);
+    const response = await post('/join', { ...credentials, screen: Object.values(ownScreen()).join(' ') });
     if (mine !== attempt) return;
     if (response.status === 401) {  // the host forgot this device: a scanned code pairs it again
       unpaired(t('guest.forgotten'));

@@ -1,6 +1,7 @@
 //! Mouse, keyboard, multi-touch and pen. What a guest sends is checked here, then linux.rs or windows.rs injects it.
 use crate::system::lock;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
@@ -65,14 +66,14 @@ pub struct Ink {
     pub side: bool, // the button on the side
 }
 
-/// What an operating system can do. Positions are 0..1.
+/// What an operating system can do. Positions are 0..1. A guest's own touchscreen only has the last ones.
 pub trait Device: Send {
-    fn pointer(&mut self, x: f64, y: f64);
+    fn pointer(&mut self, _x: f64, _y: f64) {}
     /// The number is the browser's: left, middle, right.
-    fn button(&mut self, button: u8, down: bool);
-    fn scroll(&mut self, dx: i32, dy: i32);
-    fn key(&mut self, key: Key, down: bool);
-    fn text(&mut self, text: &str);
+    fn button(&mut self, _button: u8, _down: bool) {}
+    fn scroll(&mut self, _dx: i32, _dy: i32) {}
+    fn key(&mut self, _key: Key, _down: bool) {}
+    fn text(&mut self, _text: &str) {}
     /// `fingers` are all that are down, with the one that changed.
     fn touch(&mut self, fingers: &[Finger], slot: u8, phase: Phase);
     /// None: the pen is out of range.
@@ -86,6 +87,7 @@ pub struct Input {
     device: Box<dyn Device>,
     fingers: Vec<Finger>,
     ink: Option<Ink>,
+    screens: HashMap<String, Input>, // the name of a guest's own monitor -> what touches only that
 }
 
 /// None: this computer only shows its screen, unless the user allows it later.
@@ -100,7 +102,7 @@ pub enum Held {
 impl Input {
     #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub fn new(device: Box<dyn Device>) -> Self {
-        Self { device, fingers: Vec::new(), ink: None }
+        Self { device, fingers: Vec::new(), ink: None, screens: HashMap::new() }
     }
 
     /// `down`: Some(true) to press, Some(false) to lift, None to slide a finger that is already down.
@@ -150,6 +152,7 @@ impl Input {
             self.touch(slot, x, y, Some(false));
         }
         self.pen(None);
+        self.screens.values_mut().for_each(|screen| screen.release(&mut Vec::new()));
     }
 
     /// Check one event from a guest, then inject it. Keys are accepted only if `keyboard` is true.
@@ -158,6 +161,11 @@ impl Input {
         let share = |name: &str| event[name].as_f64().map(|n| n.clamp(0.0, 1.0));
         let whole = |name: &str, most: i32| event[name].as_f64().map(|n| n.clamp(-most as f64, most as f64) as i32);
         let is = |name: &str| event[name].as_bool();
+        if let Some(name) = event["screen"].as_str().filter(|name| !name.is_empty()) {
+            let mut event = event.clone();
+            event["screen"].take();
+            return self.screens.get_mut(name)?.apply(&event, false, &mut Vec::new());
+        }
         match event["t"].as_str()? {
             "scroll" => self.device.scroll(whole("dx", 20)?, whole("dy", 20)?),
             "key" if keyboard => self.press(Held::Key(key(event["code"].as_str()?)?), is("down")?, held),
@@ -200,6 +208,24 @@ pub fn open() -> (Option<Input>, String) {
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     (None, "View only: remote control is not supported on this OS".into())
+}
+
+/// KDE: a touchscreen and a pen that only touch this monitor. Whether that worked.
+pub fn own_screen(monitor: &str, on: bool) -> bool {
+    if let Some(input) = lock(&INPUT).as_mut()
+        && let Some(mut old) = input.screens.remove(monitor) {
+        old.release(&mut Vec::new());
+    }
+    #[cfg(target_os = "linux")]
+    if on && lock(&INPUT).is_some() { // not while it is locked: KDE takes a moment
+        match os::own_screen(monitor) {
+            Ok(device) => if let Some(input) = lock(&INPUT).as_mut() {
+                input.screens.insert(monitor.into(), Input::new(Box::new(device)));
+            },
+            Err(error) => crate::system::say(&format!("Could not add a touchscreen: {error}")),
+        }
+    }
+    !on || lock(&INPUT).as_ref().is_some_and(|input| input.screens.contains_key(monitor))
 }
 
 /// Linux: ask for the administrator's password once. Whether it is allowed now.
@@ -274,6 +300,19 @@ mod tests {
         assert_eq!(seen(false, &[touch("slide", 0, true), touch("touch", 0, false), touch("touch", 0, true), touch("touch", 1, true),
                                  touch("slide", 0, true), touch("touch", 0, false), touch("slide", 0, true), touch("touch", 10, true), touch("touch", -1, true)]),
                    ["touch 0 Down 1", "touch 1 Down 2", "touch 0 Move 2", "touch 0 Up 2", "touch 1 Up 1"]);
+    }
+
+    #[test]
+    fn a_monitor_of_its_own() {
+        let (main, own, mut held) = (Fake::default(), Fake::default(), Vec::new());
+        let mut input = Input::new(Box::new(main.clone()));
+        input.screens.insert("two".into(), Input::new(Box::new(own.clone())));
+        for screen in [json!("two"), json!("gone"), json!(null)] {
+            input.apply(&json!({"t": "touch", "i": 0, "x": 0, "y": 0, "down": true, "screen": screen}), false, &mut held);
+        }
+        input.release(&mut held);
+        assert_eq!(*lock(&own.0), ["touch 0 Down 1", "touch 0 Up 1"]);
+        assert_eq!(*lock(&main.0), ["touch 0 Down 1", "touch 0 Up 1"]);
     }
 
     #[test]

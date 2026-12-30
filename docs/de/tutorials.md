@@ -13,10 +13,10 @@
 6. **Menü**, dann **Tastatur** öffnen und schreiben. Der Text erscheint auf dem Computer.
 
 ## Einen echten Zusatzmonitor bekommen
-1. Unter KDE `krfb` installieren. Unter Windows in der Host-App **Virtuelle Monitore einrichten** anklicken und den Treiber installieren.
-2. In der Host-App unter **Bildschirm** **Virtuellen Monitor hinzufügen** anklicken. Das System erhält eine neue Anzeige.
+1. Unter Windows in der Host-App **Virtuelle Monitore einrichten** anklicken und den Treiber installieren. Unter KDE `python3-gi` installieren.
+2. In der Host-App unter **Geräte** beim Gerät **Eigener Monitor** einschalten. Das System erhält eine neue Anzeige in dessen Größe.
 3. Sie unter **Anzeigeeinstellungen** anordnen.
-4. **Bildschirm freigeben** anklicken und den neuen Monitor wählen. Ein dorthin gezogenes Fenster erscheint auf dem Gerät.
+4. Falls beim Gerät **Monitor starten** erscheint, das anklicken. Falls der Browser fragt, was freigegeben werden soll, den neuen Monitor wählen. Ein dorthin gezogenes Fenster erscheint auf dem Gerät.
 
 ## Eine Videowand bauen
 1. Zwei oder mehr Geräte verbinden und wie ein großes Bild anordnen.

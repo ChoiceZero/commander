@@ -151,22 +151,33 @@ class Server(ThreadingHTTPServer):
                 self.clean_up()
                 raise OSError("--extend could not add a monitor of that size. On KDE it needs krfb, on Windows a driver. See README.")
 
-    def add_monitor(self, size):
+    def add_monitor(self, size, owner=None):
+        """`owner`: the device it is for, if any."""
         if self.stopping:  # nobody would remove it
             return False
-        monitor = monitors.start(size, len(self.monitors) + 1)
+        number = max((number for number, _, _ in self.monitors), default=0) + 1
+        monitor = monitors.start(size, number)
         if monitor:
-            self.monitors.append(monitor)
+            self.monitors.append((number, owner, monitor))
         return bool(monitor)
+
+    def remove_monitors(self, which=lambda owner: True):
+        # Windows can only remove the newest. One that others came after stays without an owner until they are gone.
+        # shortcut: it stays visible until then. Tell them apart once the driver can.
+        self.monitors[:] = [(number, "" if which(owner) else owner, monitor) for number, owner, monitor in self.monitors]
+        for entry in reversed([entry for entry in self.monitors if entry[1] == ""]):
+            if getattr(entry[2], "newest", False) and entry is not self.monitors[-1]:
+                continue
+            self.monitors.remove(entry)
+            try:
+                entry[2].terminate()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass  # the desktop is gone already
 
     def clean_up(self):
         """Give back what this added to the system."""
         self.cable.turn(False)
-        while self.monitors:
-            try:
-                self.monitors.pop().terminate()
-            except (OSError, subprocess.SubprocessError):
-                pass  # the desktop is gone already
+        self.remove_monitors()
         if self.audio_module:
             subprocess.run(["pactl", "unload-module", self.audio_module], check=False)
             self.audio_module = None
@@ -274,7 +285,7 @@ class Server(ThreadingHTTPServer):
             self.end(key)
         live = [{"id": s["id"], "name": s["name"], "ip": s["client_ip"], "state": s["state"],
                  "epoch": s["epoch"], "answer": s["answer"], "paired": s["id"] in self.devices,
-                 "once": self.devices.get(s["id"], {}).get("once", False)}
+                 "screen": s["screen"], "once": self.devices.get(s["id"], {}).get("once", False)}
                 for s in self.sessions.values() if s["state"] not in ("rejected", "forgotten")]
         online = {d["id"] for d in live}
         return live + [{"id": i, "name": d["name"], "state": "offline", "paired": True}
@@ -547,8 +558,16 @@ class Handler(BaseHTTPRequestHandler):
             if monitors.kind() == "krfb":
                 return 409, {"code": "err.krfb"}
             with server.power:
-                if not server.on or not server.add_monitor(str(data["size"])):
+                if not server.on or not server.add_monitor(str(data["size"]), data.get("for")):
                     return 409, {"code": "err.monitor"}
+        elif action == "unmonitor":
+            with server.power:
+                server.remove_monitors(lambda owner: owner == str(data["for"]))
+        elif action == "touchscreen":  # KDE: one that only touches this monitor
+            try:
+                server.backend.own_screen(str(data["screen"]), bool(data["on"]))
+            except (AttributeError, OSError):  # none at all, or not here
+                return 409, {"code": "err.input"}
         elif action == "audio":
             with server.power:
                 if server.on and not server.stopping:  # otherwise nobody would remove it
@@ -662,7 +681,8 @@ class Handler(BaseHTTPRequestHandler):
             server_ip = lan_address()  # where the relay will be, also if the network changed since the start
         key = secrets.token_urlsafe(24)
         session = {"phone_port": phone_port, "id": device_id, "name": name, "queue": queue.Queue(), "seen": time.monotonic(),
-                   "client_ip": client_ip, "server_ip": server_ip, "epoch": 0, "answer": None, "state": state}
+                   "client_ip": client_ip, "server_ip": server_ip, "epoch": 0, "answer": None, "state": state,
+                   "screen": str(data.get("screen", ""))[:40]}
         server.sessions[key] = session
         server.set_state(session, state)
         return 200, {"key": key}

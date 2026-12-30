@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD, DIST = ROOT / "build", ROOT / "dist"
 SERVER = ROOT / "rust" / "target" / "release" / ("commander-server.exe" if sys.platform == "win32" else "commander-server")
 ENCODER = SERVER.with_name("libcommander_vp8.so")  # for sender.py, so only for Linux
-DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "gnome_monitor.py", "sender.py", "app.json", "LICENSE", "PRIVACY.md",
+DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "gnome_monitor.py", "portal.py", "sender.py", "app.json", "LICENSE", "PRIVACY.md",
         "THIRD_PARTY.txt", "assets", "encoders", "i18n", "docs"]
 
 

@@ -13,10 +13,10 @@
 6. Open **Menu**, then **Keyboard**, and type. The text appears on the computer.
 
 ## Get a real extra monitor
-1. On KDE, install `krfb`. On Windows, click **Set up virtual monitors** in the host app and install the driver.
-2. In the host app, under **Screen**, click **Add virtual monitor**. The system gains a new display.
+1. On Windows, click **Set up virtual monitors** in the host app and install the driver. On KDE, install `python3-gi`.
+2. In the host app, under **Devices**, turn on **Its own monitor** beside your device. The system gains a new display of its size.
 3. Arrange it in **Display settings**.
-4. Click **Share a screen** and pick the new monitor. Drag a window onto it and it appears on your device.
+4. If **Start its monitor** shows up beside the device, click it. If the browser asks what to share, pick the new monitor. Drag a window onto it and it appears on your device.
 
 ## Build a video wall
 1. Connect two or more devices and lay them out as one large picture.

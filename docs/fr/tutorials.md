@@ -13,10 +13,10 @@
 6. Ouvrez **Menu**, puis **Clavier**, et tapez. Le texte apparaît sur l’ordinateur.
 
 ## Obtenir un véritable écran supplémentaire
-1. Sous KDE, installez `krfb`. Sous Windows, cliquez sur **Configurer les écrans virtuels** dans l’application hôte et installez le pilote.
-2. Dans l’application hôte, sous **Écran**, cliquez sur **Ajouter un écran virtuel**. Le système gagne un nouvel écran.
+1. Sous Windows, cliquez sur **Configurer les écrans virtuels** dans l’application hôte et installez le pilote. Sous KDE, installez `python3-gi`.
+2. Dans l’application hôte, sous **Appareils**, activez **Écran indépendant** à côté de votre appareil. Le système gagne un nouvel écran de sa taille.
 3. Placez-le dans **Paramètres d’affichage**.
-4. Cliquez sur **Partager un écran** et choisissez le nouvel écran. Glissez-y une fenêtre : elle apparaît sur votre appareil.
+4. Si **Démarrer son écran** apparaît à côté de l’appareil, cliquez dessus. Si le navigateur demande quoi partager, choisissez le nouvel écran. Glissez-y une fenêtre : elle apparaît sur votre appareil.
 
 ## Monter un mur d’images
 1. Connectez au moins deux appareils et disposez-les comme une seule grande image.

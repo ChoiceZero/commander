@@ -20,8 +20,8 @@ pub enum Monitor {
     Program(Child),
     /// This command removes it.
     Command(Vec<String>),
-    /// Windows: the driver should have this many.
-    Count(u32),
+    /// Windows: one of the driver's. Removing it removes the newest one, whichever that is. See `leaving`.
+    Driver,
 }
 
 impl Monitor {
@@ -36,9 +36,29 @@ impl Monitor {
                 wait(&mut child, Duration::from_secs(1));
             }
             Self::Command(command) => drop(run(&command.iter().map(String::as_str).collect::<Vec<_>>(), 5)),
-            Self::Count(count) => drop(tell(&format!("SETDISPLAYCOUNT {count}"))),
+            Self::Driver => drop(count(-1)),
         }
     }
+}
+
+/// Its number, the device it is for if any, and how to remove it. "" is a device that is gone.
+pub type Entry = (usize, Option<String>, Monitor);
+
+/// Takes out those for this device, or all of them, in the order to remove them. Windows can only remove the newest. One
+/// that others came after stays without an owner until they are gone.
+// shortcut: it stays visible until then. Tell them apart once the driver can.
+pub fn leaving(monitors: &mut Vec<Entry>, owner: Option<&str>) -> Vec<Monitor> {
+    let mut gone = Vec::new();
+    for at in (0..monitors.len()).rev() {
+        let entry = &mut monitors[at];
+        if owner.is_none() || entry.1.as_deref() == owner {
+            entry.1 = Some(String::new());
+        }
+        if entry.1.as_deref() == Some("") && (at + 1 == monitors.len() || !matches!(monitors[at].2, Monitor::Driver)) {
+            gone.push(monitors.remove(at).2);
+        }
+    }
+    gone
 }
 
 /// Which way of adding a monitor this desktop has. "" if none, "krfb" or "driver" if one can be installed.
@@ -141,14 +161,20 @@ fn with_size(text: &str, width: &str, height: &str) -> Option<String> {
 
 fn windows(width: &str, height: &str) -> io::Result<Monitor> {
     let text = std::fs::read_to_string(SETTINGS)?;
-    let count = text.split_once("<count>").and_then(|(_, rest)| rest.split('<').next()?.trim().parse::<u32>().ok());
-    let count = count.ok_or(io::Error::other("the driver's settings have no count"))?;
     if let Some(text) = with_size(&text, width, height)
         && let Err(error) = std::fs::write(SETTINGS, text) && error.kind() != io::ErrorKind::PermissionDenied {
         return Err(error); // without permission the monitor still comes, in one of the sizes the driver has
     }
-    tell(&format!("SETDISPLAYCOUNT {}", count + 1))?;
-    Ok(Monitor::Count(count))
+    count(1)?;
+    Ok(Monitor::Driver)
+}
+
+/// The driver keeps in its settings how many monitors it has.
+fn count(change: i32) -> io::Result<()> {
+    let text = std::fs::read_to_string(SETTINGS)?;
+    let now = text.split_once("<count>").and_then(|(_, rest)| rest.split('<').next()?.trim().parse::<i32>().ok());
+    let now = now.ok_or(io::Error::other("the driver's settings have no count"))?;
+    tell(&format!("SETDISPLAYCOUNT {}", (now + change).max(0)))
 }
 
 fn tell(command: &str) -> io::Result<()> {
@@ -204,6 +230,19 @@ mod tests {
         assert_eq!(with_size(text, "1920", "1080"), None);
         assert_eq!(with_size(text, "1280", "800").unwrap().matches("<resolution>").count(), 2);
         assert!(start("1x1; rm", 1).is_none() && start("1920", 1).is_none());
+    }
+
+    #[test]
+    fn one_that_others_came_after_waits_for_them_on_windows() {
+        let named = |number: usize, owner: Option<&str>| (number, owner.map(str::to_string), Monitor::Driver);
+        let mut all = vec![named(1, Some("a")), named(2, Some("b")), named(3, None)];
+        assert!(leaving(&mut all, Some("a")).is_empty() && leaving(&mut all, Some("b")).is_empty() && all.len() == 3);
+        assert_eq!(leaving(&mut all, None).len(), 3);
+        let mut all = vec![named(1, Some("a")), named(2, Some("b"))];
+        leaving(&mut all, Some("a"));
+        assert!(leaving(&mut all, Some("b")).len() == 2 && all.is_empty());
+        let mut all = vec![(1, Some("a".into()), Monitor::Command(vec![])), (2, Some("b".into()), Monitor::Command(vec![]))];
+        assert!(leaving(&mut all, Some("a")).len() == 1 && all.len() == 1 && all[0].0 == 2);
     }
 
     #[test]

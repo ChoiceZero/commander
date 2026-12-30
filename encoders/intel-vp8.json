@@ -1,7 +1,10 @@
 {
- "name": "VP8 (Intel chip)",
+ "name": "VP8 (graphics chip)",
  "codec": "VP8",
- "encoder": "vavp8enc name=encoder rate-control=cbr target-usage=7 key-int-max=1024",
+ "encoder": [
+  "vavp8enc name=encoder rate-control=cbr target-usage=7 key-int-max=1024",
+  "vavp8lpenc name=encoder rate-control=cbr target-usage=7 key-int-max=1024"
+ ],
  "graphics_memory": true,
  "buffer": "cpb-size"
 }

@@ -33,10 +33,52 @@ type Stroke = (u16, &'static [u16]);
 pub struct UInput {
     pointer: File,
     keyboard: File,
+    screen: Screen,
+    table: Option<HashMap<String, Stroke>>,
+}
+
+/// A touchscreen and a pen
+pub struct Screen {
     screen: File,
     stylus: File,
     tracked: i32,
-    table: Option<HashMap<String, Stroke>>,
+}
+
+fn screen(name: &str) -> io::Result<Screen> {
+    Ok(Screen {
+        screen: create(&format!("commander touchscreen{name}"), &[KEY, ABS], &[BTN_TOUCH], &[], &[0, 1, SLOT, TOUCH_X, TOUCH_Y, TRACKING], true)?,
+        stylus: create(&format!("commander pen{name}"), &[KEY, ABS], &[BTN_PEN, BTN_TOUCH, BTN_SIDE], &[], &[0, 1, PRESSURE, TILT[0], TILT[1]], true)?,
+        tracked: 0,
+    })
+}
+
+/// KDE: one whose touches are on that monitor, not on one that KDE picks.
+pub fn own_screen(monitor: &str) -> io::Result<Screen> {
+    let end: Vec<char> = monitor.chars().rev().take(40).collect();
+    let made = screen(&format!(" {}", end.iter().rev().collect::<String>()))?; // KDE keeps its settings by this name
+    put_on(&made.screen, monitor)?;
+    put_on(&made.stylus, monitor)?;
+    Ok(made)
+}
+
+fn put_on(device: &File, monitor: &str) -> io::Result<()> {
+    let mut name = [0u8; 64];
+    // SAFETY: UI_GET_SYSNAME writes at most the 64 bytes that its number says.
+    if unsafe { libc::ioctl(device.as_raw_fd(), 0x8040_552Cu32 as _, name.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let name = String::from_utf8_lossy(&name).trim_end_matches('\0').to_string();
+    for _ in 0..20 { // KDE notices a new device a moment later
+        for entry in std::fs::read_dir(format!("/sys/class/input/{name}"))?.flatten() {
+            let event = entry.file_name().to_string_lossy().into_owned();
+            if event.starts_with("event") && run(&["busctl", "--user", "set-property", "org.kde.KWin", &format!("/org/kde/KWin/InputDevice/{event}"),
+                                                   "org.kde.KWin.InputDevice", "outputName", "s", monitor], 5).is_ok() {
+                return Ok(());
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(io::Error::other(format!("KDE does not know the input device {name}")))
 }
 
 pub fn open() -> io::Result<UInput> {
@@ -44,9 +86,7 @@ pub fn open() -> io::Result<UInput> {
     Ok(UInput {
         pointer: create("commander pointer", &[KEY, REL, ABS], &BUTTONS, &[6, 8], &[0, 1], false)?,
         keyboard: create("commander keyboard", &[KEY], &keys, &[], &[], false)?,
-        screen: create("commander touchscreen", &[KEY, ABS], &[BTN_TOUCH], &[], &[0, 1, SLOT, TOUCH_X, TOUCH_Y, TRACKING], true)?,
-        stylus: create("commander pen", &[KEY, ABS], &[BTN_PEN, BTN_TOUCH, BTN_SIDE], &[], &[0, 1, PRESSURE, TILT[0], TILT[1]], true)?,
-        tracked: 0,
+        screen: screen("")?,
         table: None,
     })
 }
@@ -177,6 +217,16 @@ impl Device for UInput {
         }
     }
 
+    fn touch(&mut self, fingers: &[Finger], slot: u8, phase: Phase) {
+        self.screen.touch(fingers, slot, phase);
+    }
+
+    fn pen(&mut self, ink: Option<Ink>, before: Option<Ink>) {
+        self.screen.pen(ink, before);
+    }
+}
+
+impl Device for Screen {
     fn touch(&mut self, fingers: &[Finger], slot: u8, phase: Phase) {
         if phase == Phase::Down {
             self.tracked = (self.tracked + 1) % 65536;

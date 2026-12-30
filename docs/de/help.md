@@ -42,12 +42,18 @@ Im **Menü** gibt es außerdem: **Drehen, um den Bildschirm zu füllen**, für e
 - **Bildrate** geht von 5 bis 240. **Wie dieser Bildschirm** folgt dem Gerät. In der Host-App legt **Bildrate** unter **Bildschirm** den Höchstwert für alle fest, und jedes Gerät hat zusätzlich eine eigene höchste Bildrate und Qualität. Ruckelt das Bild, 60 oder weniger wählen.
 
 ## Auf dem Grafikchip komprimieren
-Unter Linux mit KDE, GNOME oder einem anderen Wayland-Desktop kann ein Intel-Chip das Bild komprimieren. Der Prozessor hat dann viel weniger zu tun, und das Bild ist schärfer. Die Verzögerung bleibt etwa gleich.
+Unter Linux mit KDE, GNOME oder einem anderen Wayland-Desktop kann der Grafikchip das Bild komprimieren. Der Prozessor hat dann viel weniger zu tun, und das Bild ist schärfer. Die Verzögerung bleibt etwa gleich.
 
-Nötig ist ein Chip, der VP8 kodieren kann: Intel-Prozessoren etwa der 6. bis 10. Generation. Unter Ubuntu 26.04 installieren:
+Nötig ist ein Chip, der VP8, VP9 oder AV1 kodiert:
+
+- **Intel:** Prozessoren ab der 7. Generation und Arc.
+- **AMD:** Radeon RX 7000 und neuer sowie Prozessoren mit solcher Grafik.
+- **NVIDIA und alle anderen:** nein. Dort komprimiert der Prozessor, und alles andere geht genauso.
+
+Unter Ubuntu 26.04 auf jedem Computer installieren. Nur Intel braucht das letzte Paket:
 `sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
 
-Commander neu starten. Wenn es klappt, steht **Encoder** unter **Bildschirm** auf **Automatisch**, und der Chip arbeitet ab der nächsten Freigabe. Eine Vorschau gibt es dann nicht. Commanders eigene Encoder erzeugen nur VP8, das frei von Lizenzgebühren ist. Der Intel-Treiber kostet nichts, aber Teile davon sind nicht quelloffen. Fehlt etwas, komprimiert wie bisher der Browser.
+Commander neu starten. Wenn es klappt, steht **Encoder** unter **Bildschirm** auf **Automatisch**, und der Chip arbeitet ab der nächsten Freigabe. Eine Vorschau gibt es dann nicht. Commanders eigene Encoder erzeugen nur VP8, VP9 und AV1, deren Hersteller keine Lizenzgebühren verlangen. Der Intel-Treiber kostet nichts, aber Teile davon sind nicht quelloffen. Fehlt etwas, komprimiert wie bisher der Browser.
 
 ## Einen eigenen Encoder verwenden
 Auf denselben Linux-Desktops lässt sich unter **Bildschirm**, **Encoder** wählen, was das Bild komprimiert, und Eigenes hinzufügen. **Eigenen hinzufügen…** öffnet den Ordner `~/.commander/encoders`. Jede Datei darin, die auf `.json` endet, beschreibt einen Encoder aus GStreamer:
@@ -62,7 +68,7 @@ Auf denselben Linux-Desktops lässt sich unter **Bildschirm**, **Encoder** wähl
 }
 ```
 
-- `codec`: `VP8`, `VP9`, `AV1` oder `H264`. AV1 braucht außerdem `rtpav1pay` von GStreamer.
+- `codec`: `VP8`, `VP9`, `AV1` oder `H264`.
 - `encoder`: die GStreamer-Elemente, so wie `gst-launch-1.0` sie nimmt. Das Element, das komprimiert, braucht `name=encoder`. Auf konstante Bitrate und ohne Verzögerung einstellen, mit möglichst wenigen ganzen Bildern.
 - `format`: die Art Bild, die er annimmt. Ohne Angabe `NV12`.
 - `bitrate`: die Einstellung, die Commander an das Netz anpasst. Ohne Angabe `bitrate`. `unit` sagt, in wie vielen Bit pro Sekunde sie zählt. Ohne Angabe 1000.
@@ -71,12 +77,26 @@ Auf denselben Linux-Desktops lässt sich unter **Bildschirm**, **Encoder** wähl
 
 Zurück in der Host-App werden neue Dateien sofort ausprobiert, und sie sagt, was nicht stimmt, wenn eine nicht funktioniert. Encoder lassen sich während der Freigabe wechseln. Ein Gerät, das das Format nicht zeigen kann, bekommt VP8. Eine Datei mit demselben Namen wie eine von Commander, etwa `intel-vp8.json`, ersetzt diese.
 
-**VP8 (Commander, experimental)** in derselben Liste ist ein Encoder, der für Commander und für Desktops geschrieben wurde: Was stillsteht, kostet fast nichts, und was gescrollt oder gezogen wird, bleibt bei niedriger Bitrate scharf. Er arbeitet auf dem Prozessor, braucht also keinen besonderen Chip, belastet den Prozessor aber mehr als ein Intel-Chip. Für Filme und Spiele ist der Chip die bessere Wahl. Automatisch wählt ihn nie.
+**NVIDIA:** Der Encoder von NVIDIA (NVENC) ist nicht in Commander enthalten, lässt sich aber mitbringen. Er läuft mit NVIDIA allein und neben einem anderen Grafikchip. Nötig sind NVIDIAs eigener Treiber mit seiner Encoder-Bibliothek, unter Ubuntu `libnvidia-encode-` und die Nummer des Treibers, und die Pakete von oben. Dies als `nvidia-h264.json` in dem Ordner speichern und unter **Encoder** auswählen, denn Automatisch tut das nie:
+```
+{
+ "name": "H.264 (NVIDIA)",
+ "codec": "H264",
+ "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
+ "format": "NV12",
+ "plain_format": "BGRx",
+ "buffer": "vbv-buffer-size"
+}
+```
+
+**VP8 (Commander, experimental)** in derselben Liste ist ein Encoder, der für Commander und für Desktops geschrieben wurde: Was stillsteht, kostet fast nichts, und was gescrollt oder gezogen wird, bleibt bei niedriger Bitrate scharf. Er arbeitet auf dem Prozessor, braucht also keinen besonderen Chip, belastet den Prozessor aber mehr als ein Grafikchip. Für Filme und Spiele ist der Chip die bessere Wahl. Automatisch wählt ihn nie.
 
 Eine Encoder-Datei kann alles, was GStreamer kann, auch deine Dateien lesen und schreiben. Verwende daher nur Dateien, denen du vertraust. H.264 kann Lizenzgebühren kosten. Commander bringt dafür keinen Encoder mit: Ob du deinen verwenden darfst, musst du selbst prüfen.
 
 ## Erweitern statt spiegeln
-In der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben.
+Beim Gerät **Eigener Monitor** einschalten. Der Computer erhält einen Monitor in der Größe dieses Geräts, der beim Verbinden erscheint und beim Trennen verschwindet. Ausgeschaltet wird wieder gespiegelt. Unter KDE das Häkchen zum Wiederherstellen setzen, dann fragt der Desktop nur einmal. Wenn der Browser den Bildschirm filmt, fragt er jedes Mal, welchen Monitor er zeigen soll: **Monitor starten** anklicken.
+
+Selbst einen Monitor hinzufügen: in der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben.
 - **KDE:** vorher `krfb` installieren.
 - **GNOME, Sway und Hyprland:** auf den meisten Systemen ist nichts zu installieren.
 - **Windows:** beim ersten Mal **Virtuelle Monitore einrichten** anklicken. Das lädt das Setup-Programm des Projekts Virtual Display Driver von GitHub und öffnet es. Dort den Treiber installieren, dann zur Host-App zurückkehren.

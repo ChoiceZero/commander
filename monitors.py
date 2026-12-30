@@ -120,14 +120,21 @@ def with_size(text, size):
 
 def windows(size, number):
     text = SETTINGS.read_text(encoding="utf-8")
-    count = int(re.search(r"<count>\s*(\d+)", text)[1])
     if with_size(text, size) != text:
         try:
             SETTINGS.write_text(with_size(text, size), encoding="utf-8")
         except PermissionError:
             pass  # the monitor still comes, in one of the sizes the driver has
-    tell(f"SETDISPLAYCOUNT {count + 1}")
-    return Undo(tell, f"SETDISPLAYCOUNT {count}")
+    count(1)
+    monitor = Undo(count, -1)
+    monitor.newest = True  # this removes the newest one, whichever that is. See Server.remove_monitors.
+    return monitor
+
+
+def count(change):
+    """The driver keeps in its settings how many monitors it has."""
+    now = int(re.search(r"<count>\s*(\d+)", SETTINGS.read_text(encoding="utf-8"))[1])
+    tell(f"SETDISPLAYCOUNT {max(0, now + change)}")
 
 
 def tell(command):
