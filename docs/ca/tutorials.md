@@ -13,10 +13,10 @@
 6. Obre **Menú**, després **Teclat**, i escriu. El text apareix a l’ordinador.
 
 ## Tenir un monitor extra real
-1. A Windows, prem **Configura monitors virtuals** a l’aplicació amfitriona i instal·la el controlador.
+1. A Windows, prem **Configura monitors virtuals** a l’aplicació amfitriona i instal·la el controlador. A KDE, instal·la `python3-gi`.
 2. A l’aplicació amfitriona, a **Dispositius**, activa **Monitor propi** al costat del teu dispositiu. El sistema guanya una pantalla nova de la seva mida.
 3. Col·loca-la a **Configuració de pantalla**.
-4. Si el navegador pregunta què vols compartir, tria el monitor nou. Arrossega-hi una finestra i apareixerà al teu dispositiu.
+4. Si apareix **Inicia el seu monitor** al costat del dispositiu, prem-lo. Si el navegador pregunta què vols compartir, tria el monitor nou. Arrossega-hi una finestra i apareixerà al teu dispositiu.
 
 ## Muntar un mur de vídeo
 1. Connecta dos dispositius o més i col·loca’ls com una sola imatge gran.

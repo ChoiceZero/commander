@@ -229,12 +229,15 @@ class Screen(Touches):
 
     @staticmethod
     def _emit(fd, *events):
-        os.write(fd, b"".join(struct.pack("llHHi", 0, 0, *event) for event in (*events, (0, 0, 0))))
+        if fd is not None:  # closed meanwhile, by another thread
+            os.write(fd, b"".join(struct.pack("llHHi", 0, 0, *event) for event in (*events, (0, 0, 0))))
 
     def close(self):
-        self.lift()
-        os.close(self.screen)
-        os.close(self.stylus)
+        with self.lock:
+            self.lift()
+            os.close(self.screen)
+            os.close(self.stylus)
+            self.screen = self.stylus = None
 
     def _frame(self, slot, phase):
         x, y = (round(v * 65535) for v in self.fingers[slot])

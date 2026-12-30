@@ -162,7 +162,12 @@ class Server(ThreadingHTTPServer):
         return bool(monitor)
 
     def remove_monitors(self, which=lambda owner: True):
-        for entry in reversed([entry for entry in self.monitors if which(entry[1])]):
+        # Windows can only remove the newest. One that others came after stays without an owner until they are gone.
+        # shortcut: it stays visible until then. Tell them apart once the driver can.
+        self.monitors[:] = [(number, "" if which(owner) else owner, monitor) for number, owner, monitor in self.monitors]
+        for entry in reversed([entry for entry in self.monitors if entry[1] == ""]):
+            if getattr(entry[2], "newest", False) and entry is not self.monitors[-1]:
+                continue
             self.monitors.remove(entry)
             try:
                 entry[2].terminate()

@@ -22,9 +22,10 @@ def tell(**message):
 class Portal:
     """Asks the desktop for a screen. The user picks it in the desktop's own dialog."""
 
-    def __init__(self, done, kinds=7, bus=None, **options):
+    def __init__(self, done, kinds=7, bus=None, film=True, **options):
+        """`film`: False if somebody else does that, so only the monitor is wanted."""
         self.bus, self.done = bus or Gio.bus_get_sync(Gio.BusType.SESSION), done
-        self.session = None
+        self.session, self.film = None, film
         self.options = {"types": GLib.Variant("u", kinds), "cursor_mode": GLib.Variant("u", 2), **options}  # the pointer is in the picture
         self.request("CreateSession", "(a{sv})", (), self.created,
                      session_handle_token=GLib.Variant("s", f"commander{time.monotonic_ns()}"))
@@ -45,8 +46,8 @@ class Portal:
                 return self.done(None, "cancelled")
             try:
                 then(results)
-            except GLib.Error as error:
-                self.done(None, error.message)
+            except Exception as error:  # the page waits for an answer, whatever it is
+                self.done(None, getattr(error, "message", None) or str(error))
         number = self.bus.signal_subscribe(PORTAL + "Desktop", PORTAL + "Request", "Response", path, None,
                                            Gio.DBusSignalFlags.NONE, answered)
         self.call(method, kind, (*arguments, {"handle_token": GLib.Variant("s", token), **options}))
@@ -61,6 +62,8 @@ class Portal:
         self.request("Start", "(osa{sv})", (self.session, ""), self.started)
 
     def started(self, results):
+        if not self.film:
+            return self.done("", None)
         node = results["streams"][0][0]
         answer, fds = self.bus.call_with_unix_fd_list_sync(
             PORTAL + "Desktop", "/org/freedesktop/portal/desktop", PORTAL + "ScreenCast", "OpenPipeWireRemote",
@@ -85,7 +88,7 @@ def outputs():
 class Monitor(Portal):
     """KDE: a new monitor that exists until close(). Once the user has allowed it, `token` brings it back without asking."""
 
-    def __init__(self, done, guest, name, token=None, **size):
+    def __init__(self, done, guest, name, token=None, film=True, **size):
         self.size, self.token, self.name, self.number = size, token, None, None
         self.before = outputs().keys()
         # KDE names a monitor after the program that asks, and keeps its place and scale under that name. So each guest
@@ -106,7 +109,7 @@ class Monitor(Portal):
             except GLib.Error:  # the file is not noticed yet, or an old portal: then a second monitor gets the same name
                 time.sleep(.05)
         options = {"restore_token": GLib.Variant("s", token)} if token else {}
-        super().__init__(done, 4, bus, persist_mode=GLib.Variant("u", 2), **options)  # 4: a new monitor
+        super().__init__(done, 4, bus, film, persist_mode=GLib.Variant("u", 2), **options)  # 4: a new monitor
 
     def started(self, results):
         self.entry.unlink(missing_ok=True)
@@ -126,18 +129,18 @@ class Monitor(Portal):
 
         def across(output):
             return round(output["size"]["width"] / output["scale"])
-        old = outputs()[self.number]
+        before = outputs()
+        old = before[self.number]
         change(self.number, f"addCustomMode.{width}.{height}.{fps * 1000}.full")
         change(self.number, f"mode.{width}x{height}@{fps}", *([f"scale.{zoom}"] if first else []))
         now = outputs()
-        left = old["pos"]["x"]
-        # Those on its right move along, or they would show a part of it.
-        right = {number: other for number, other in now.items()
-                 if number != self.number and other["enabled"] and other["pos"]["x"] >= left + across(old)}
-        away = left + across(now[self.number]) - min((other["pos"]["x"] for other in right.values()), default=0)
-        for number, other in right.items():
-            if away:
-                change(number, f"position.{other['pos']['x'] + away},{other['pos']['y']}")
+        right = old["pos"]["x"] + across(old)
+        wider = across(now[self.number]) - across(old)
+        for number, other in before.items():  # those on its right move along, or they would show a part of it
+            if number != self.number and other["enabled"] and other["pos"]["x"] >= right and number in now:
+                x, y = other["pos"]["x"] + wider, other["pos"]["y"]
+                if now[number]["pos"] != {"x": x, "y": y}:
+                    change(number, f"position.{x},{y}")
 
     def close(self):
         self.entry.unlink(missing_ok=True)
@@ -161,7 +164,7 @@ def monitors_only(lines):
                 tell(media=number, monitor=made[number].name, token=made[number].token)
         if message["do"] == "share":
             try:
-                made[number] = Monitor(done, **message["monitor"])
+                made[number] = Monitor(done, film=False, **message["monitor"])
             except Exception as error:  # the page waits for an answer, whatever it is
                 tell(media=number, ended=str(error))
         elif message["do"] == "size" and number in made:

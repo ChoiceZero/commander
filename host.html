@@ -544,6 +544,7 @@ async function offer({ id, epoch }) {
 // ---- a device as a monitor of its own, made when it connects and gone when it leaves ----
 const mine = new Map();  // device id -> its monitor. Its picture is in `own`, once somebody films it.
 const making = new Set();  // devices whose monitor is on its way
+let stops = 0;  // how often sharing was stopped, which counts for those too
 let present = new Set();  // devices that were connected when we last looked
 // The guest tells what its screen is like when it joins, and later when that changes.
 function measured(id, { width, height, fps, zoom }) {
@@ -562,11 +563,18 @@ const measure = id => {
 function findScreens() {
   for (const monitor of mine.values())
     monitor.screen ||= details?.screens.find(s => monitor.name && s.label.includes(monitor.name))
-      || details?.screens.find(s => !monitor.before.has(s));
+      // shortcut: two without a name that are made in the same second can be mixed up. The server would have to tell.
+      || details?.screens.find(s => monitor.before && !monitor.before.has(s) && ![...mine.values()].some(m => m.screen === s));
 }
 const touchscreen = async monitor => {  // without it, touch goes to the monitor that KDE picks
-  monitor.touch = !!monitor.name && (await post('/admin', { action: 'touchscreen', screen: monitor.name, on: true })).ok;
+  const turn = on => post('/admin', { action: 'touchscreen', screen: monitor.name, on });
+  monitor.touch = !!monitor.name && (await turn(true)).ok;
+  // It left meanwhile, and did not come back: then the new one has replaced this.
+  if (monitor.touch && ![...mine.values()].some(m => m.name === monitor.name)) turn(false);
 };
+// Not made by sender.py, so the server keeps it, even if this page is loaded again and forgets it.
+const kept = () => canExtend() && (!/^(kde|krfb)$/.test(config.virtual) || !chip.socket);
+const removeKept = id => post('/admin', { action: 'unmonitor', for: id });
 
 async function makeMonitor(id, held) {
   const device = devices.find(d => d.id === id);
@@ -574,10 +582,11 @@ async function makeMonitor(id, held) {
     const [width, height, fps, zoom] = (device?.screen || '1920 1080 60 1').split(' ').map(Number);
     measured(id, { width, height, fps, zoom });
   }
-  const before = new Set(details?.screens);
-  if (!/^(kde|krfb)$/.test(config.virtual) || !chip.socket) {
+  const before = details && new Set(details.screens);
+  if (kept()) {
+    await removeKept(id);
     if (!await admin({ action: 'monitor', size: `${measure(id).width}x${measure(id).height}`, for: id })) return null;
-    return { before, remove: () => post('/admin', { action: 'unmonitor', for: id }) };
+    return { before, remove: () => removeKept(id) };
   }
   const { token, zoom } = settings(id), name = device?.name || '';
   if (!token) say(t('host.allowMonitor'));
@@ -600,13 +609,14 @@ async function extend(id) {
   if (making.has(id) || own.has(id)) return;
   making.add(id);
   render();
-  const clicked = () => navigator.userActivation.isActive;
+  const clicked = () => navigator.userActivation.isActive, when = stops;
   try {
     if (config.sender) await startChip();
     // Only the browser has to ask which screen to film, and it only may after a click.
     const held = !/^(kde|krfb)$/.test(config.virtual) || $('encoder').value === 'browser' || !encoderFor(id);
     if (held && !clicked()) return;
     if (clicked() || (await navigator.permissions.query({ name: 'window-management' })).state === 'granted') await listScreens().catch(console.error);
+    if (when !== stops) return;
     if (!mine.has(id)) {
       const monitor = await makeMonitor(id, held);
       if (!monitor) return;
@@ -614,13 +624,13 @@ async function extend(id) {
       findScreens();
       touchscreen(monitor);
     }
-    if (!present.has(id) || !settings(id).extend) return retract(id);  // it left meanwhile
+    if (!present.has(id) || !settings(id).extend || when !== stops) return retract(id);  // it left meanwhile
     let { media } = mine.get(id);
     if (!media) {
       if (!clicked()) return say(t('host.pickAgain'));
       say(t('host.pickMonitor'));
       media = await capture();
-      if (!media || !mine.has(id)) {
+      if (!media || !mine.has(id) || when !== stops) {
         end(media);
         return retract(id);
       }
@@ -637,7 +647,10 @@ async function extend(id) {
 
 function retract(id) {
   const monitor = mine.get(id);
-  if (!monitor) return render();
+  if (!monitor) {
+    if (kept() && !making.has(id)) removeKept(id);
+    return render();
+  }
   mine.delete(id);
   if (own.has(id)) unshare(id);
   if (monitor.touch) post('/admin', { action: 'touchscreen', screen: monitor.name, on: false });
@@ -648,7 +661,7 @@ function retract(id) {
 function follow() {
   const before = present;
   present = new Set(devices.filter(d => d.state === 'connected').map(d => d.id));
-  for (const id of [...mine.keys()]) if (!present.has(id)) retract(id);
+  for (const id of new Set([...before, ...mine.keys()])) if (!present.has(id)) retract(id);
   for (const id of present) if (!before.has(id) && settings(id).extend && canExtend()) extend(id);
 }
 
@@ -892,6 +905,7 @@ const preview = () => {
 $('peek').ontoggle = preview;
 
 function stop() {
+  stops++;
   [...mine.keys()].forEach(retract);
   end(stream);
   own.forEach(end);

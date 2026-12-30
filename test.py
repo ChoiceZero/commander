@@ -213,6 +213,25 @@ else:  # the added extension comes after the others, and the picture stays whole
     def size(n):
         return bytes([n & 127 | 128, n >> 7]) if n > 127 else bytes([n])
 
+    frames = [bytes([kind << 3]) + bytes(50) for kind in (1, 6, 3, 4, 6)]  # none shares a packet with the one before
+    packets = sender.av1_packets(b"".join(bytes([one[0] | 2, 50]) + one[1:] for one in frames), 1188)
+    assert [len(packet) for packet in packets] == [105, 105, 53], packets
+    # a second graphics chip has its name in its encoders
+    real, sender.chips = sender.chips, lambda: {"vapostproc": "", "varenderD129postproc": ""}
+    assert sender.choices(["vavp8enc a", "x"]) == ["vavp8enc a", "x", "varenderD129vp8enc a"] and sender.choices(None) == [None]
+    sender.chips = real
+    # KDE: monitors on the right of one that gets wider move along, and keep their distance
+    import portal
+    made, moved = portal.Monitor.__new__(portal.Monitor), []
+    place = lambda x, width: {"pos": {"x": x, "y": 0}, "size": {"width": width}, "scale": 1, "enabled": True}
+    real, made.number = (portal.outputs, portal.subprocess), 1
+    portal.subprocess = types.SimpleNamespace(DEVNULL=None, run=lambda command, **_: moved.extend(one for one in command if "position" in one))
+    for width, expected in ((1000, []), (1300, ["output.2.position.1500,0"])):
+        steps = iter([{1: place(0, 1000), 2: place(1200, 800), 3: place(-500, 500)}, {1: place(0, width), 2: place(1200, 800), 3: place(-500, 500)}])
+        portal.outputs = lambda: next(steps)
+        made.resize(width, 700)
+        assert moved == expected, moved
+    portal.outputs, portal.subprocess = real
     for lengths in ((11, 5000), (11, 1186), (1183, 2, 1185), (1, 1200, 9000), (3,)):
         parts = [bytes([(1 if i == 0 else 6) << 3]) + os.urandom(n) for i, n in enumerate(lengths)]
         picture = b"\x12\0" + b"".join(bytes([part[0] | 2]) + size(len(part) - 1) + part[1:] for part in parts)
@@ -393,6 +412,15 @@ srv.backend.events.clear()
 srv.backend.screens = {"two": FakeInput()}
 assert inject({**finger, "screen": "two"}, {**finger, "screen": "gone"}) == 101
 assert srv.backend.screens["two"].events == [("touch", 1, 1.0, 0.5, True)] and srv.backend.events == [("lift",)]
+
+
+# a touchscreen that another thread removes meanwhile: what still comes is dropped, and goes in no other file
+gone = inputs.Screen.__new__(inputs.Screen)
+inputs.Touches.__init__(gone)
+gone.tracked, (gone.screen, gone.stylus) = 0, (os.open(os.devnull, os.O_WRONLY) for _ in range(2))
+gone.touch(0, .5, .5, True)
+gone.close()
+gone.touch(0, .5, .5, True), gone.pen(.5, .5, 1, 0, 0, True, False)
 
 
 class Frames(inputs.Touches):
@@ -578,6 +606,18 @@ assert [admin("monitor", size=f"{n}00x600", **more) for n, more in ((8, {"for": 
 assert admin("unmonitor", **{"for": "a"}) == 200 and removed == [("800x600", 1)] and len(srv.monitors) == 2
 assert admin("monitor", size="600x600") == admin("stop") == 200 and removed[1:] == [("600x600", 4), ("700x600", 3), ("900x600", 2)]
 assert admin("touchscreen", screen="x", on=True) == 409  # this computer has none
+def newest(size, number):  # Windows can only remove the newest: one that others came after waits for them
+    undo = monitors.Undo(removed.append, number)
+    undo.newest = True
+    return undo
+
+
+assert admin("start") == 200
+monitors.start, removed[:] = newest, []
+assert [admin("monitor", size="800x600", **{"for": one}) for one in "ab"] == [200] * 2
+assert admin("unmonitor", **{"for": "a"}) == 200 and not removed and len(srv.monitors) == 2
+assert admin("unmonitor", **{"for": "b"}) == 200 and removed == [2, 1] and not srv.monitors
+assert admin("stop") == 200
 srv.stopping = True  # nothing is added behind the back of the final clean-up
 assert not srv.add_monitor("800x600") and not srv.monitors
 srv.stopping = False

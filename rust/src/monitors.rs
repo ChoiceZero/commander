@@ -20,8 +20,7 @@ pub enum Monitor {
     Program(Child),
     /// This command removes it.
     Command(Vec<String>),
-    /// Windows: one of the driver's.
-    // shortcut: removing it removes the newest one. Tell them apart once the driver can.
+    /// Windows: one of the driver's. Removing it removes the newest one, whichever that is. See `leaving`.
     Driver,
 }
 
@@ -40,6 +39,26 @@ impl Monitor {
             Self::Driver => drop(count(-1)),
         }
     }
+}
+
+/// Its number, the device it is for if any, and how to remove it. "" is a device that is gone.
+pub type Entry = (usize, Option<String>, Monitor);
+
+/// Takes out those for this device, or all of them, in the order to remove them. Windows can only remove the newest. One
+/// that others came after stays without an owner until they are gone.
+// shortcut: it stays visible until then. Tell them apart once the driver can.
+pub fn leaving(monitors: &mut Vec<Entry>, owner: Option<&str>) -> Vec<Monitor> {
+    let mut gone = Vec::new();
+    for at in (0..monitors.len()).rev() {
+        let entry = &mut monitors[at];
+        if owner.is_none() || entry.1.as_deref() == owner {
+            entry.1 = Some(String::new());
+        }
+        if entry.1.as_deref() == Some("") && (at + 1 == monitors.len() || !matches!(monitors[at].2, Monitor::Driver)) {
+            gone.push(monitors.remove(at).2);
+        }
+    }
+    gone
 }
 
 /// Which way of adding a monitor this desktop has. "" if none, "krfb" or "driver" if one can be installed.
@@ -211,6 +230,19 @@ mod tests {
         assert_eq!(with_size(text, "1920", "1080"), None);
         assert_eq!(with_size(text, "1280", "800").unwrap().matches("<resolution>").count(), 2);
         assert!(start("1x1; rm", 1).is_none() && start("1920", 1).is_none());
+    }
+
+    #[test]
+    fn one_that_others_came_after_waits_for_them_on_windows() {
+        let named = |number: usize, owner: Option<&str>| (number, owner.map(str::to_string), Monitor::Driver);
+        let mut all = vec![named(1, Some("a")), named(2, Some("b")), named(3, None)];
+        assert!(leaving(&mut all, Some("a")).is_empty() && leaving(&mut all, Some("b")).is_empty() && all.len() == 3);
+        assert_eq!(leaving(&mut all, None).len(), 3);
+        let mut all = vec![named(1, Some("a")), named(2, Some("b"))];
+        leaving(&mut all, Some("a"));
+        assert!(leaving(&mut all, Some("b")).len() == 2 && all.is_empty());
+        let mut all = vec![(1, Some("a".into()), Monitor::Command(vec![])), (2, Some("b".into()), Monitor::Command(vec![]))];
+        assert!(leaving(&mut all, Some("a")).len() == 1 && all.len() == 1 && all[0].0 == 2);
     }
 
     #[test]

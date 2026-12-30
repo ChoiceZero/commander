@@ -126,8 +126,9 @@ def windows(size, number):
         except PermissionError:
             pass  # the monitor still comes, in one of the sizes the driver has
     count(1)
-    # shortcut: this removes the newest monitor, not this one. Tell them apart once the driver can.
-    return Undo(count, -1)
+    monitor = Undo(count, -1)
+    monitor.newest = True  # this removes the newest one, whichever that is. See Server.remove_monitors.
+    return monitor
 
 
 def count(change):

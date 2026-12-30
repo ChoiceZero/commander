@@ -71,9 +71,14 @@ def obus(picture):
 
 def av1_packets(picture, room):
     """What goes into each packet, see https://aomediacodec.github.io/av1-rtp-spec/. Each part has its size before it."""
-    packets, now, goes_on = [], bytearray(1), 0
+    packets, now, goes_on, framed = [], bytearray(1), 0, False
     parts = list(obus(picture))
     for part in parts:
+        if part[0] >> 3 & 15 in (3, 6):  # a frame starts, and may not share a packet with the one before
+            if framed and len(now) > 1:
+                packets.append(now)
+                now = bytearray(1)
+            framed = True
         while part:
             if room - len(now) < 8:
                 packets.append(now)
@@ -258,6 +263,13 @@ class Own(Gst.Element):
         return Gst.FlowReturn.ERROR
 
 
+def choices(encoder):
+    """The encoders that a file names. The elements of a second graphics chip have its name in theirs: those too."""
+    named = encoder if isinstance(encoder, list) else [encoder]
+    others = [chip.removesuffix("postproc") for chip in chips() if chip != "vapostproc"]
+    return named + [other + one[2:] for other in others for one in named if re.match("va(?!renderD)", str(one))]
+
+
 class Encoder:
     """What one of the files says. The help page explains them."""
 
@@ -272,8 +284,7 @@ class Encoder:
             self.about.update(json.loads(text))
             if self.about.get("codec") not in CODECS:
                 raise ValueError(f'"codec" must be one of {", ".join(CODECS)}')
-            choices = self.about.get("encoder")  # chips differ in the name of theirs: the first that works
-            for self.about["encoder"] in choices if isinstance(choices, list) else [choices]:
+            for self.about["encoder"] in choices(self.about.get("encoder")):  # the first that works
                 try:
                     self.test()
                     break
@@ -394,7 +405,7 @@ class Media:
         self.portal = self.choose()
 
     def choose(self):
-        return Monitor(self.chosen, **self.monitor) if self.monitor else Portal(self.chosen)
+        return Monitor(self.chosen, film=not self.held, **self.monitor) if self.monitor else Portal(self.chosen)
 
     def chosen(self, source, error):
         if error:

@@ -6,7 +6,7 @@
 //!   disconnected  paired and online, but not streaming
 //!   rejected / forgotten   final; the guest has been told
 use crate::cable::Cable;
-use crate::monitors::{self, Monitor};
+use crate::monitors;
 use crate::relay::Passes;
 use crate::system::{self, OUTPUT, Tls, lock, private_write, random, say, sha256};
 use serde_json::{Value, json};
@@ -87,7 +87,7 @@ pub struct Server {
     pub state: Mutex<State>,
     pub changed: Condvar,
     pub input_status: String,
-    pub monitors: Mutex<Vec<(usize, Option<String>, Monitor)>>, // its number, and the device it is for
+    pub monitors: Mutex<Vec<monitors::Entry>>,
     pub power: Mutex<()>, // one start or stop at a time, so that monitors are not added twice
     pub audio: Mutex<Option<String>>, // the sound server's module
     pub quit: Mutex<Sender<()>>,
@@ -261,12 +261,8 @@ impl Server {
 
     /// Those for this device, or all of them.
     pub fn remove_monitors(&self, owner: Option<&str>) {
-        let mut monitors = lock(&self.monitors);
-        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *monitors).into_iter()
-            .partition(|monitor| owner.is_none() || monitor.1.as_deref() == owner);
-        *monitors = kept;
-        drop(monitors);
-        gone.into_iter().rev().for_each(|monitor| monitor.2.remove());
+        let gone = monitors::leaving(&mut lock(&self.monitors), owner);
+        gone.into_iter().for_each(monitors::Monitor::remove);
     }
 
     /// Give back what this added to the system.
