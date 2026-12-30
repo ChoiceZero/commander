@@ -568,13 +568,17 @@ fn admin(server: &Arc<Server>, data: &Value) -> Option<(u16, Value)> {
                 return refuse("err.krfb");
             }
             let _power = lock(&server.power);
-            if !server.add_monitor(data["size"].as_str()?) {
+            if !lock(&server.state).on || !server.add_monitor(data["size"].as_str()?) {
                 return refuse("err.monitor");
             }
         }
         "audio" => {
+            let _power = lock(&server.power);
+            let up = { let state = lock(&server.state); state.on && !state.stopping };
             let mut audio = lock(&server.audio);
-            *audio = audio.take().or_else(system::start_audio_source);
+            if up { // otherwise nobody would remove it
+                *audio = audio.take().or_else(system::start_audio_source);
+            }
             if audio.is_none() {
                 return refuse("err.audio");
             }

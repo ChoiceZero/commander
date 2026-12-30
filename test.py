@@ -977,6 +977,8 @@ case "$*" in
 esac
 """)
     (tools / "adb").chmod(0o755)
+    (tools / "pactl").write_text("#!/bin/sh\necho 7\n")  # the sound server
+    (tools / "pactl").chmod(0o755)
 outside = {name: value for name, value in os.environ.items() if not name.startswith(("XDG_", "WAYLAND_", "COMMANDER_", "DISPLAY", "XAUTH", "DBUS_"))}
 outside.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home), PYTHONUNBUFFERED="1",
                PATH=str(tools) + os.pathsep + os.environ["PATH"])
@@ -1179,7 +1181,10 @@ def check_outside(kind, token):
     poll = threading.Thread(target=lambda: answer.append(call("/poll", key=key)))
     poll.start()
     time.sleep(0.2)
+    if os.name != "nt":
+        assert admin("audio") == 200
     assert admin("stop") == 200 and not state()["running"]
+    assert admin("audio") == admin("monitor", size="800x600") == 409  # nobody would remove them
     poll.join(2)
     assert answer == [(200, {})] and call("/join", {"token": token})[0] == 503  # told at once, not after the long poll
     if shutil.which("openssl"):

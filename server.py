@@ -547,12 +547,14 @@ class Handler(BaseHTTPRequestHandler):
             if monitors.kind() == "krfb":
                 return 409, {"code": "err.krfb"}
             with server.power:
-                if not server.add_monitor(str(data["size"])):
+                if not server.on or not server.add_monitor(str(data["size"])):
                     return 409, {"code": "err.monitor"}
         elif action == "audio":
-            server.audio_module = server.audio_module or start_audio_source()
-            if not server.audio_module:
-                return 409, {"code": "err.audio"}
+            with server.power:
+                if server.on and not server.stopping:  # otherwise nobody would remove it
+                    server.audio_module = server.audio_module or start_audio_source()
+                if not server.audio_module:
+                    return 409, {"code": "err.audio"}
         else:
             return 400, {}
         return 200, {}
