@@ -17,7 +17,7 @@ permissions:
   attestations: write
 
 concurrency:
-  group: release-stable
+  group: release # shared with Prerelease: the Android version numbers must rise in the order of publishing
 
 jobs:
   release:

@@ -73,8 +73,6 @@ import java.util.regex.Pattern;
 
 /** Finds a host or asks for its address, then shows the host's guest page full screen. */
 public class MainActivity extends AppCompatActivity {
-    private static final Pattern ADDRESS =
-            Pattern.compile("(?:https?://)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d{1,5}))?/?");
     /** What the host app's QR code holds: its address, the PIN and, if encrypted, its certificate. */
     static final Pattern CODE = Pattern.compile(
             "(https?://[A-Za-z0-9][A-Za-z0-9.-]*:\\d{1,5})/#pin=(\\d{6})(?:&fp=([0-9A-F]{64}))?");
@@ -151,6 +149,7 @@ public class MainActivity extends AppCompatActivity {
         boolean first = firstRun();
         showAddress(null);
         if (first) openPages("setup");
+        if (state == null && cable(getIntent())) return;
         String last = preferences().getString("address", "");
         if (state == null && preferences().getBoolean("auto", false) && !last.isEmpty()
                 && !ConnectionService.DISCONNECT.equals(getIntent().getAction())) {
@@ -163,6 +162,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (ConnectionService.DISCONNECT.equals(intent.getAction())) disconnect();
+        else if (web == null) cable(intent);
     }
 
     @Override
@@ -171,6 +171,17 @@ public class MainActivity extends AppCompatActivity {
         if (wifi != null && wifi.isHeld()) wifi.release();
         if (trust != null) trust.dismiss();
         super.onDestroy();
+    }
+
+    /**
+     * The host opens the app like this when the phone is plugged in. Any app can, so only a port of this phone counts,
+     * and it still takes the PIN, or a pairing made there before.
+     */
+    private boolean cable(Intent intent) {
+        String address = intent.getStringExtra("cable");
+        if (address == null || !address.matches("127\\.0\\.0\\.1:\\d{1,5}")) return false;
+        connect(address);
+        return web != null;
     }
 
     private void stayConnected(String host) {
@@ -265,7 +276,10 @@ public class MainActivity extends AppCompatActivity {
     private void option(int id, String preference, boolean fallback) {
         MaterialSwitch option = findViewById(id);
         option.setChecked(preferences().getBoolean(preference, fallback));
-        option.setOnCheckedChangeListener((box, on) -> preferences().edit().putBoolean(preference, on).apply());
+        option.setOnCheckedChangeListener((box, on) -> {
+            preferences().edit().putBoolean(preference, on).apply();
+            shown = preferences().getAll();  // this screen shows it already: no rebuild, which would drop a typed address
+        });
     }
 
     /** The dot and words that say what the search is doing. */
@@ -393,17 +407,16 @@ public class MainActivity extends AppCompatActivity {
 
     /** The PIN and certificate fingerprint are those of a scanned code, otherwise null. */
     private void connect(String address, String pin, String scanned) {
-        Matcher match = ADDRESS.matcher(address);
-        if (!match.matches()) {
+        Address target = Address.parse(address);
+        if (target == null) {
             showAddress(getString(R.string.type_address));
             return;
         }
-        preferences().edit().putString("address", address).apply();
-        String host = match.group(1);
-        String port = match.group(2) == null ? "8080" : match.group(2);
-        String pinName = "pin:" + host + ":" + port;
+        // The port on a cable is no address to come back to.
+        if (!address.startsWith("127.")) preferences().edit().putString("address", address).apply();
+        String host = target.host;
         // Once a host was seen encrypted, never fall back to plain HTTP.
-        boolean encrypted = address.startsWith("https://") || preferences().contains(pinName);
+        boolean encrypted = target.https || target.trusted(preferences()) != null;
 
         web = new WebView(this);
         web.setBackgroundColor(dark ? Color.BLACK : 0xFFFCFCFC);  // no white flash while the page loads
@@ -421,7 +434,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 String fingerprint = fingerprint(error.getCertificate());
-                String known = preferences().getString(pinName, null);
+                String known = target.trusted(preferences());
                 if (!host.equalsIgnoreCase(Uri.parse(error.getUrl()).getHost()) || fingerprint == null) {
                     handler.cancel();
                     return;
@@ -437,7 +450,7 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
                 if (known == null && scanned != null) {
-                    preferences().edit().putString(pinName, fingerprint).apply();
+                    preferences().edit().putString(target.pin(), fingerprint).apply();
                     handler.proceed();
                     return;
                 }
@@ -446,7 +459,7 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
                 askToTrust(known != null, fingerprint, () -> {
-                    preferences().edit().putString(pinName, fingerprint).apply();
+                    preferences().edit().putString(target.pin(), fingerprint).apply();
                     handler.proceed();
                 }, () -> {
                     handler.cancel();
@@ -474,7 +487,7 @@ public class MainActivity extends AppCompatActivity {
                 if (request.isForMainFrame()) {
                     view.post(() -> {
                         if (view == web) {
-                            showAddress(getString(encrypted && !address.startsWith("https://")
+                            showAddress(getString(encrypted && !target.https
                                     ? R.string.was_encrypted : R.string.unreachable));
                         }
                     });
@@ -494,7 +507,7 @@ public class MainActivity extends AppCompatActivity {
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());
-        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + port + "/?app=android&theme=" + (dark ? "dark" : "light")
+        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&theme=" + (dark ? "dark" : "light")
                 + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL)
                 + (pin == null ? "" : "#pin=" + pin));
     }

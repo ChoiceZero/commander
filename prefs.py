@@ -1,4 +1,5 @@
 """Language, theme and the data the Tk windows keep. No Tk here, so the tests can use it."""
+import functools
 import json
 import locale
 import os
@@ -39,6 +40,7 @@ def output(*command_line):
         return ""
 
 
+@functools.lru_cache(None)  # asked for every text, and on macOS it runs a program
 def system_language():
     if sys.platform == "win32":
         import ctypes
@@ -49,9 +51,10 @@ def system_language():
 
 
 def language():
-    for tag in (read("settings").get("lang"), system_language()):
-        if str(tag or "")[:2].lower() in STRINGS:
-            return tag[:2].lower()
+    for ask in (lambda: read("settings").get("lang"), system_language):
+        code = str(ask() or "")[:2].lower()
+        if code in STRINGS:
+            return code
     return "en"
 
 
@@ -116,7 +119,7 @@ def parse_import(text):
     desktop = data.get("desktop")
     if not isinstance(desktop, dict) or not all(
             name in FILES and isinstance(values, dict) and all(
-                key in FILES[name][1] and type(value) is FILES[name][1][key] and len(str(value)) <= 200
+                key in FILES[name][1] and type(value) is FILES[name][1][key] and len(str(value)) <= 300  # the longest address
                 for key, value in values.items())
             for name, values in desktop.items()):
         return "data.invalid"
@@ -124,21 +127,27 @@ def parse_import(text):
 
 
 def apply_import(desktop, replace):
-    booted = read("host").get("boot")
-    for name, (file, keys) in FILES.items():
-        # Replacing drops the settings, not what is never exported (the trusted certificates).
-        kept = {key: value for key, value in read(name).items() if not (replace and key in keys)}
-        private_write(DATA / file, json.dumps({**kept, **desktop.get(name, {})}))
-    autostart("commander-guest", command("guest")[1:], bool(read("guest").get("boot")))
-    boots = bool(read("host").get("boot"))
-    if booted or boots:  # otherwise leave what `server.py --autostart` set up
-        autostart("commander-host", command("host")[1:], boots)
+    if getattr(sys, "guest_only", False):  # it has no server to start at login
+        desktop = {name: values for name, values in desktop.items() if name != "host"}
+    # Replacing drops the settings, not what is never exported (the trusted certificates).
+    after = {name: {**{key: value for key, value in read(name).items() if not (replace and key in keys)},
+                    **desktop.get(name, {})} for name, (_, keys) in FILES.items()}
+    # First, so that a login entry that cannot be changed is not saved as if it had been.
+    for role in ("guest", "host"):
+        boots = bool(after[role].get("boot"))
+        if boots != bool(read(role).get("boot")):  # the same: keep its entry, and the options it starts with
+            autostart(f"commander-{role}", command(role)[1:], boots)
+    for name, (file, _) in FILES.items():
+        private_write(DATA / file, json.dumps(after[name]))
 
 
 def clear():
+    """True if everything is gone. A guest window that is still open can keep its files on Windows."""
     autostart("commander-guest", command("guest")[1:], False)
     if read("host").get("boot"):
         autostart("commander-host", command("host")[1:], False)
     for file, _ in FILES.values():
         (DATA / file).unlink(missing_ok=True)
-    shutil.rmtree(DATA / "guest-profile", ignore_errors=True)  # the guest window's pairing
+    profile = DATA / "guest-profile"  # the guest window's pairing
+    shutil.rmtree(profile, ignore_errors=True)
+    return not profile.exists()

@@ -1,6 +1,7 @@
 __pycache__/
 android/build/
 *.apk
+*.ipa
 *.idsig
 
 # built by .github/scripts/package.py

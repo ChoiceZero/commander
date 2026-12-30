@@ -19,7 +19,7 @@ from installers import IDENTIFIER
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD, DIST = ROOT / "build", ROOT / "dist"
-DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "app.json", "LICENSE", "PRIVACY.md",
+DATA = ["view.html", "host.html", "pages.html", "theme.css", "common.js", "gnome_monitor.py", "app.json", "LICENSE", "PRIVACY.md",
         "THIRD_PARTY.txt", "assets", "i18n", "docs"]
 
 

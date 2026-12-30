@@ -111,10 +111,29 @@ class Touches:
                 del self.fingers[slot]
 
     def lift(self):
-        """Take every finger off, for when whoever held them is gone."""
+        """Take every finger and the pen off, for when whoever held them is gone."""
         with self.lock:
             for slot, (x, y) in list(self.fingers.items()):
                 self.touch(slot, x, y, False)
+            self.pen_away()
+
+    # The pen, if any: (x, y, pressure 0..1, tilt x, tilt y in degrees, tip down, side button). None out of range.
+    ink = None
+
+    def pen(self, x, y, pressure, tilt_x, tilt_y, down, side):
+        """down: True to put the tip down, False to lift it, None to leave it as it is."""
+        with self.lock:
+            before = self.ink
+            if down is None:
+                down = bool(before and before[5])
+            self.ink = (x, y, pressure, tilt_x, tilt_y, down, side)
+            self._pen(before)
+
+    def pen_away(self):
+        with self.lock:
+            if self.ink:
+                before, self.ink = self.ink, None
+                self._pen(before)
 
 
 class UInput(Touches):
@@ -129,6 +148,9 @@ class UInput(Touches):
         self.keyboard = self._create(b"commander keyboard", (1,), range(1, 128))
         # BTN_TOUCH; X, Y and the multi-touch slot, position and tracking id
         self.screen = self._create(b"commander touchscreen", (1, 3), (0x14A,), absolute=(0, 1, 0x2F, 0x35, 0x36, 0x39),
+                                   direct=True)
+        # pen near, tip, side button; X, Y, pressure and tilt
+        self.stylus = self._create(b"commander pen", (1, 3), (0x140, 0x14A, 0x14B), absolute=(0, 1, 0x18, 0x1A, 0x1B),
                                    direct=True)
         self.table = None
 
@@ -145,7 +167,10 @@ class UInput(Touches):
         for axis in absolute:
             # A touchscreen needs a size: 200 units per millimetre makes it about 33 cm.
             resolution = 200 if direct and axis in (0, 1, 0x35, 0x36) else 0
-            ioctl(fd, 0x401C5504, struct.pack("H2x6i", axis, 0, 0, 9 if axis == 0x2F else 65535, 0, 0, resolution))
+            low, high = 0, 9 if axis == 0x2F else 65535
+            if axis in (0x1A, 0x1B):  # tilt in degrees, 57 to the radian
+                low, high, resolution = -90, 90, 57
+            ioctl(fd, 0x401C5504, struct.pack("H2x6i", axis, 0, low, high, 0, 0, resolution))
         ioctl(fd, 0x405C5503, struct.pack("4H80sI", 6, 1, 1, 1, label, 0))
         ioctl(fd, 0x5501)
         return fd
@@ -179,6 +204,15 @@ class UInput(Touches):
             events += [(3, 0, x), (3, 1, y)]
         self._emit(self.screen, *events)
 
+    def _pen(self, before):
+        if not self.ink:
+            return self._emit(self.stylus, (3, 0x18, 0), (1, 0x14A, 0), (1, 0x14B, 0), (1, 0x140, 0))
+        x, y, pressure, tilt_x, tilt_y, down, side = self.ink
+        # The desktop goes by the pressure, not the tip, and takes under 5% for a pen that only hovers.
+        force = round(max(pressure, 0.06) * 65535) if down else 0
+        self._emit(self.stylus, (1, 0x140, 1), (3, 0, round(x * 65535)), (3, 1, round(y * 65535)), (3, 0x18, force),
+                   (3, 0x1A, tilt_x), (3, 0x1B, tilt_y), (1, 0x14A, int(down)), (1, 0x14B, int(side)))
+
     def text(self, text):
         if self.table is None:
             try:
@@ -205,6 +239,14 @@ class TouchInfo(ctypes.Structure):
         ("orientation pressure", ctypes.c_uint32)) for name in names.split()]
 
 
+class PenInfo(ctypes.Structure):
+    """Windows POINTER_TYPE_INFO holding a POINTER_PEN_INFO, checked the same way. Its union is as large as TouchInfo."""
+    _fields_ = [("kind", ctypes.c_uint32), ("gap", ctypes.c_uint32),
+                *TouchInfo._fields_[:[name for name, _ in TouchInfo._fields_].index("button_change") + 2],
+                *((name, ctypes.c_uint32) for name in ("pen_flags", "pen_mask", "pressure", "rotation")),
+                ("tilt_x", ctypes.c_int32), ("tilt_y", ctypes.c_int32), ("rest", ctypes.c_uint32 * 6)]
+
+
 class WinInput(Touches):
     """Windows SendInput and InjectTouchInput."""
     BUTTONS = ((0x02, 0x04), (0x20, 0x40), (0x08, 0x10))  # (down, up) for left, middle, right
@@ -214,9 +256,16 @@ class WinInput(Touches):
 
         super().__init__()
         self.keeper = None
+        self.modifiers = set()
         user32 = ctypes.windll.user32
         user32.SetProcessDPIAware()  # touches are placed in real pixels
         user32.InitializeTouchInjection(10, 1)
+        try:
+            create = user32.CreateSyntheticPointerDevice
+            create.restype = ctypes.c_void_p
+            self.stylus = create(3, 1, 1)  # a pen
+        except AttributeError:  # before Windows 10 version 1809
+            self.stylus = None
 
         class MouseInput(ctypes.Structure):
             _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
@@ -254,41 +303,85 @@ class WinInput(Touches):
     def _inject(self, changed=None, phase="move"):
         """One frame holds every finger that is down, with what happened to each."""
         flags = {"down": 0x10006, "move": 0x20006, "up": 0x40000}  # event, in range, in contact
-        metric = ctypes.windll.user32.GetSystemMetrics
-        left, top, width, height = (metric(n) for n in (76, 77, 78, 79))  # all monitors together
         frame = (TouchInfo * len(self.fingers))()
         for info, (slot, (x, y)) in zip(frame, self.fingers.items()):
             info.type, info.id = 2, slot  # PT_TOUCH
             info.flags = flags[phase if slot == changed else "move"]
-            info.x, info.y = left + round(x * (width - 1)), top + round(y * (height - 1))
+            info.x, info.y = self._pixel(x, y)
         ctypes.windll.user32.InjectTouchInput(len(frame), frame)
+
+    @staticmethod
+    def _pixel(x, y):
+        metric = ctypes.windll.user32.GetSystemMetrics
+        left, top, width, height = (metric(n) for n in (76, 77, 78, 79))  # all monitors together
+        return left + round(x * (width - 1)), top + round(y * (height - 1))
+
+    def _pen(self, before):
+        if not self.stylus:  # then it is a mouse
+            if self.ink:
+                self.move(*self.ink[:2])
+            was, now = bool(before and before[5]), bool(self.ink and self.ink[5])
+            if was != now:
+                self.button(0, now)
+            return
+        self._ink(self.ink or before, before)
+        self._repeat()
+
+    def _ink(self, ink, before):
+        x, y, pressure, tilt_x, tilt_y, down, side = ink
+        was, near = bool(before and before[5]), self.ink is not None
+        down = down and near
+        info = PenInfo(kind=3, type=3, id=0, pen_flags=int(side), pen_mask=13,  # pressure and both tilts
+                       pressure=round(pressure * 1024) if down else 0, tilt_x=tilt_x, tilt_y=tilt_y)
+        info.flags = ((0x10000 if down and not was else 0x40000 if was and not down else 0x20000)  # down, up, update
+                      | (2 if near else 0) | (4 if down else 0))  # in range, in contact
+        info.x, info.y = self._pixel(x, y)
+        ctypes.windll.user32.InjectSyntheticPointerInput(ctypes.c_void_p(self.stylus), ctypes.byref(info), 1)
 
     def _frame(self, slot, phase):
         if phase == "up":
             self._inject()  # Windows rejects a lift anywhere but where the finger was last
         self._inject(slot, phase)
+        self._repeat()
+
+    def _repeat(self):
         if self.keeper is None:
             self.keeper = threading.Thread(target=self._keep, daemon=True)
             self.keeper.start()
 
     def _keep(self):
-        """Windows drops a contact that is not repeated, so a finger held still has to be."""
+        """Windows drops a contact that is not repeated, so a finger or pen held still has to be."""
         while True:
             time.sleep(0.05)
             with self.lock:
-                if not self.fingers:
+                if not self.fingers and not self.ink:
                     self.keeper = None
                     return
-                self._inject()
+                if self.fingers:
+                    self._inject()
+                if self.ink and self.stylus:
+                    self._ink(self.ink, self.ink)
 
     def key(self, name, down):
         extended = name in _EXTENDED
         scan = _EXTENDED[name][1] if extended else KEYCODES[name]
         self._key(scan, 0x0008 | (0x0001 if extended else 0) | (0 if down else 0x0002))  # scancode
+        if name.startswith(("Control", "Alt", "Meta")):
+            (self.modifiers.add if down else self.modifiers.discard)(name)
 
     def text(self, text):
+        user32 = ctypes.windll.user32
         units = text.replace("\n", "\r").encode("utf-16-le")
         for (unit,) in struct.iter_unpack("<H", units):
+            # Shortcuts such as Ctrl+C need the real key: programs ignore a modifier held over a unicode event.
+            key = user32.VkKeyScanW(unit) & 0xFFFF if self.modifiers else 0xFFFF
+            if key < 0x200:  # no modifier (0) or Shift (1) in the high byte; -1 if the layout lacks it
+                scans = [*([0x2A] if key & 0x100 else []), user32.MapVirtualKeyW(key & 0xFF, 0)]
+                for scan in scans:
+                    self._key(scan, 0x0008)
+                for scan in reversed(scans):
+                    self._key(scan, 0x000A)
+                continue
             self._key(unit, 0x0004)  # unicode
             self._key(unit, 0x0006)
 
@@ -305,14 +398,41 @@ def open_input():
         return None, f"View only: cannot open /dev/uinput ({error.strerror}). See README."
 
 
-def apply_input(backend, event, keyboard):
-    """Check one event from a guest, then inject it. Keys are accepted only if `keyboard` is true."""
+# Whoever sits at this computer may create input devices, from now on. 60 comes before the system's own rule 73,
+# which gives out the access; static_node keeps the device there after a restart, before the driver is loaded.
+RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
+RULE_FILE = "/etc/udev/rules.d/60-commander-uinput.rules"
+
+
+def allow_input():
+    """Linux: ask for the administrator's password once and set that rule. Returns the backend, or None."""
+    script = (f"echo '{RULE}' > {RULE_FILE} && udevadm control --reload; modprobe uinput; "
+              "udevadm trigger --settle --sysname-match=uinput")
+    try:
+        subprocess.run(["pkexec", "sh", "-c", script], stdout=subprocess.DEVNULL, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for _ in range(10):  # the access arrives a moment later
+        backend, _status = open_input()
+        if backend:
+            return backend
+        time.sleep(0.3)
+    return None
+
+
+def apply_input(backend, event, keyboard, held):
+    """Check one event from a guest, then inject it. Keys are accepted only if `keyboard` is true.
+    `held` collects what is down, as (method, name), for the caller to release."""
+    def press(method, name, down):
+        method(name, down)
+        (held.add if down else held.discard)((method, name))
+
     kind = event["t"]
     if kind == "scroll":
         backend.scroll(*(max(-20, min(20, int(event[k]))) for k in ("dx", "dy")))
     elif kind == "key":
         if keyboard and event["code"] in KEYCODES:
-            backend.key(event["code"], bool(event["down"]))
+            press(backend.key, event["code"], bool(event["down"]))
     elif kind == "text":
         if keyboard:
             backend.text(str(event["text"])[:1000])
@@ -321,9 +441,15 @@ def apply_input(backend, event, keyboard):
         if 0 <= slot < 10:
             backend.touch(slot, *(max(0.0, min(1.0, float(event[k]))) for k in ("x", "y")),
                           bool(event["down"]) if kind == "touch" else None)
+    elif kind in ("pen", "stroke"):
+        x, y, pressure = (max(0.0, min(1.0, float(event[k]))) for k in ("x", "y", "p"))
+        tilt = (max(-90, min(90, int(event[k]))) for k in ("tx", "ty"))
+        backend.pen(x, y, pressure, *tilt, bool(event["down"]) if kind == "pen" else None, bool(event["side"]))
+    elif kind == "penaway":
+        backend.pen_away()
     else:
         backend.move(*(max(0.0, min(1.0, float(event[k]))) for k in ("x", "y")))
         if kind in ("down", "up"):
             button = int(event["b"])
             if button in (0, 1, 2):
-                backend.button(button, kind == "down")
+                press(backend.button, button, kind == "down")

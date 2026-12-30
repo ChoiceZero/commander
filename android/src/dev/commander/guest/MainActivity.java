@@ -61,13 +61,9 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Finds a host or asks for its address, then shows the host's guest page full screen. */
 public class MainActivity extends Activity {
-    private static final Pattern ADDRESS =
-            Pattern.compile("(?:https?://)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d{1,5}))?/?");
     private static final int DISCOVERY_PORT = 47811;
     // The colours of the Material 3 Expressive app (android-modern), dark or light
     private int bg, low, high, highest, fg, muted, outline, primary, tonal, onTonal, found, error;
@@ -131,6 +127,7 @@ public class MainActivity extends Activity {
         boolean first = firstRun();
         showAddress("");
         if (first) openPages("setup");
+        if (state == null && cable(getIntent())) return;
         String last = preferences().getString("address", "");
         if (state == null && preferences().getBoolean("auto", false) && !last.isEmpty()
                 && !ConnectionService.DISCONNECT.equals(getIntent().getAction())) {
@@ -143,6 +140,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (ConnectionService.DISCONNECT.equals(intent.getAction())) disconnect();
+        else if (web == null) cable(intent);
     }
 
     @Override
@@ -150,6 +148,17 @@ public class MainActivity extends Activity {
         stopService(new Intent(this, ConnectionService.class));
         if (wifi != null && wifi.isHeld()) wifi.release();
         super.onDestroy();
+    }
+
+    /**
+     * The host opens the app like this when the phone is plugged in. Any app can, so only a port of this phone counts,
+     * and it still takes the PIN, or a pairing made there before.
+     */
+    private boolean cable(Intent intent) {
+        String address = intent.getStringExtra("cable");
+        if (address == null || !address.matches("127\\.0\\.0\\.1:\\d{1,5}")) return false;
+        connect(address);
+        return web != null;
     }
 
     private void stayConnected(String host) {
@@ -387,7 +396,10 @@ public class MainActivity extends Activity {
         option.setThumbDrawable(thumbs);
         option.setTrackDrawable(tracks);
         option.setChecked(preferences().getBoolean(preference, fallback));
-        option.setOnCheckedChangeListener((box, on) -> preferences().edit().putBoolean(preference, on).apply());
+        option.setOnCheckedChangeListener((box, on) -> {
+            preferences().edit().putBoolean(preference, on).apply();
+            shown = preferences().getAll();  // this screen shows it already: no rebuild, which would drop a typed address
+        });
         return option;
     }
 
@@ -547,17 +559,16 @@ public class MainActivity extends Activity {
     }
 
     private void connect(String address) {
-        Matcher match = ADDRESS.matcher(address);
-        if (!match.matches()) {
+        Address target = Address.parse(address);
+        if (target == null) {
             showAddress(getString(R.string.type_address));
             return;
         }
-        preferences().edit().putString("address", address).apply();
-        String host = match.group(1);
-        String port = match.group(2) == null ? "8080" : match.group(2);
-        String pinName = "pin:" + host + ":" + port;
+        // The port on a cable is no address to come back to.
+        if (!address.startsWith("127.")) preferences().edit().putString("address", address).apply();
+        String host = target.host;
         // Once a host was seen encrypted, never fall back to plain HTTP.
-        boolean encrypted = address.startsWith("https://") || preferences().contains(pinName);
+        boolean encrypted = target.https || target.trusted(preferences()) != null;
 
         web = new WebView(this);
         web.setBackgroundColor(bg);  // no white flash while the page loads
@@ -575,7 +586,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 String fingerprint = fingerprint(error.getCertificate());
-                String known = preferences().getString(pinName, null);
+                String known = target.trusted(preferences());
                 if (!host.equalsIgnoreCase(Uri.parse(error.getUrl()).getHost()) || fingerprint == null) {
                     handler.cancel();
                     return;
@@ -586,7 +597,7 @@ public class MainActivity extends Activity {
                 }
                 boolean changed = known != null;
                 Runnable trust = () -> {
-                    preferences().edit().putString(pinName, fingerprint).apply();
+                    preferences().edit().putString(target.pin(), fingerprint).apply();
                     handler.proceed();
                 };
                 Runnable refuse = () -> {
@@ -615,7 +626,7 @@ public class MainActivity extends Activity {
                 if (request.isForMainFrame()) {
                     view.post(() -> {
                         if (view == web) {
-                            showAddress(getString(encrypted && !address.startsWith("https://")
+                            showAddress(getString(encrypted && !target.https
                                     ? R.string.was_encrypted : R.string.unreachable));
                         }
                     });
@@ -629,7 +640,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + port + "/?app=android&theme=" + (dark ? "dark" : "light")
+        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&theme=" + (dark ? "dark" : "light")
                 + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL));
     }
 

@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -76,6 +77,7 @@ public class PagesActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                     | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
+        if (state != null) exporting = state.getString("exporting");  // the file picker may still be open
         String section = state != null ? state.getString("section") : getIntent().getStringExtra("section");
         web.loadUrl(PAGES + "?theme=" + (dark ? "dark" : "light") + "&lang=" + Prefs.language(this)
                 + "#" + (section == null ? "about" : section));
@@ -84,6 +86,7 @@ public class PagesActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putString("exporting", exporting);
         String url = web.getUrl();
         if (url != null) state.putString("section", Uri.parse(url).getFragment());
     }
@@ -128,16 +131,28 @@ public class PagesActivity extends Activity {
                     .toString();
         }
 
+        /** Saves these settings together. With `replace`, the ones not named go back to what they were at first. */
         @JavascriptInterface
-        public void set(String name, String value) {
-            if (name.equals("auto") || name.equals("background")) {
-                Prefs.of(PagesActivity.this).edit().putBoolean(name, value.equals("true")).apply();
-            } else if (name.equals("address")) {
-                Prefs.of(PagesActivity.this).edit().putString(name, value).apply();
-            } else if (name.equals("theme") || name.equals("lang")) {
-                Prefs.of(PagesActivity.this).edit().putString(name, value).apply();
-                runOnUiThread(PagesActivity.this::recreate);
+        public void apply(String settings, boolean replace) throws JSONException {
+            JSONObject values = new JSONObject(settings);
+            SharedPreferences.Editor edit = Prefs.of(PagesActivity.this).edit();
+            for (String name : new String[] {"auto", "background", "address", "theme", "lang"}) {
+                if (!values.has(name)) {
+                    if (replace) edit.remove(name);
+                } else if (name.equals("auto") || name.equals("background")) {
+                    edit.putBoolean(name, values.getBoolean(name));
+                } else {
+                    edit.putString(name, values.getString(name));
+                }
             }
+            String before = look();
+            edit.apply();
+            if (!look().equals(before)) runOnUiThread(PagesActivity.this::recreate);
+        }
+
+        private String look() {
+            SharedPreferences saved = Prefs.of(PagesActivity.this);
+            return saved.getString("theme", "") + " " + saved.getString("lang", "");
         }
 
         @JavascriptInterface
@@ -193,6 +208,7 @@ public class PagesActivity extends Activity {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
                     out.write(exporting.getBytes(StandardCharsets.UTF_8));
                 }
+                exporting = null;
             } else if (request == IMPORT) {
                 char[] text = new char[100001];  // one more than the page accepts
                 int length = 0;

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The host is a server on the local network, plain HTTP or with a certificate of its own. No authority is trusted
+     for it, so every certificate reaches MainActivity's own check of the one the user trusted. Only the update check
+     goes to the internet, where the system's authorities count. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors />
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

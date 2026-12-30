@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Commander server control: start and stop the server. Extra arguments go to server.py."""
-import json
 import os
 import queue
 import subprocess
@@ -9,19 +8,15 @@ import threading
 import tkinter
 from tkinter import ttk
 
+import prefs
 import ui
 from prefs import t
 
-from server import DATA, autostart, command, open_app, private_write
-
-SAVED = DATA / "host.json"
+from server import autostart, command, open_app
 
 
 def main():
-    try:
-        saved = json.loads(SAVED.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = {}
+    saved = prefs.read("host")
     window = ui.window(t("tk.server"))
     process, url, output = None, "", queue.Queue()
 
@@ -31,15 +26,15 @@ def main():
     encrypt = tkinter.BooleanVar(value=saved.get("encrypt", True))
     boot = tkinter.BooleanVar(value=saved.get("boot", False))
 
-    def remember():
-        private_write(SAVED, json.dumps({"encrypt": encrypt.get(), "boot": boot.get()}))
-
     def at_login():
-        remember()
         # The name `server.py --autostart` uses too, so only one server ever starts at login.
-        autostart("commander-host", [*command("host")[1:], *sys.argv[1:]], boot.get())
+        on = boot.get()
+        boot.set(not on)  # what it stays at if the next line fails
+        autostart("commander-host", [*command("host")[1:], *sys.argv[1:]], on)
+        boot.set(on)
+        prefs.save("host", boot=on)
 
-    ui.switches(window, [(t("tk.encrypted"), encrypt, remember), (t("tk.boot"), boot, at_login)])
+    ui.switches(window, [(t("tk.encrypted"), encrypt, lambda: prefs.save("host", encrypt=encrypt.get())), (t("tk.boot"), boot, at_login)])
     buttons = ttk.Frame(window)
     buttons.pack(fill="x", pady=(12, 0))
     ttk.Label(window, text=t("tk.output"), style="Section.TLabel").pack(anchor="w", padx=4, pady=(20, 8))

@@ -18,15 +18,15 @@ import prefs
 import ui
 from prefs import t
 
-from server import DATA, DISCOVERY_PORT, autostart, command, find_browser, lan_addresses, private_write
-
-SAVED = DATA / "guest.json"
+from server import DATA, DISCOVERY_PORT, autostart, command, find_browser, lan_addresses
 
 
 def parse(address):
-    """'192.168.1.5' or 'pc.local:9000' -> (host, port), or None if it is not an address."""
-    match = re.fullmatch(r"(?:https?://)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\d{1,5}))?/?", address.strip())
-    return match and (match[1], int(match[2] or 8080))
+    """'192.168.1.5' or 'https://PC.local:9000' -> (host, port, whether it says https), or None if it is not an address.
+    Always spelled the same way, because the trusted certificates are looked up by it."""
+    match = re.fullmatch(r"(?:http(s)?://)?([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::(\d{1,5}))?/?", address.strip())
+    port = int(match[3] or 8080) if match else 0
+    return (match[2].lower(), port, bool(match[1])) if 0 < port < 65536 else None
 
 
 def discover(targets=None, wait=1.0):
@@ -80,13 +80,6 @@ def spki_hash(der):
     return base64.b64encode(hashlib.sha256(der[i:end(i)[1]]).digest()).decode()
 
 
-def load():
-    try:
-        return json.loads(SAVED.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
 def grid(fingerprint):
     """64 hex digits as four lines of eight pairs, like the Android app shows them."""
     pairs = [fingerprint[i:i + 2] for i in range(0, len(fingerprint), 2)]
@@ -127,8 +120,7 @@ def ask(window, fingerprint, changed):
 
 
 def main():
-    saved = load()
-    pins = saved.setdefault("pins", {})  # "host:port" -> certificate fingerprint
+    saved = prefs.read("guest")
     window = ui.window(t("tk.guest"))
     process, hosts = None, {}
 
@@ -141,7 +133,8 @@ def main():
     buttons = ttk.Frame(window)
     buttons.pack(fill="x", pady=(12, 16))
     options = {name: tkinter.BooleanVar(value=saved.get(name, False)) for name in ("auto", "full", "boot", "background")}
-    ui.switches(window, [(t("tk." + name), value, lambda: remember()) for name, value in options.items()])
+    ui.switches(window, [(t("tk." + name), value, lambda name=name: remember(name))
+                         for name, value in options.items()])
     searched = ttk.Frame(window)
     searched.pack(fill="x", pady=(12, 8))
     again = ttk.Button(searched, text=t("android.search_again"), style="Text.TButton", command=lambda: search())
@@ -164,10 +157,14 @@ def main():
     def say(text, on=False):
         status["text"], status["image"] = text, window.dot_on if on else window.dot_off
 
-    def remember():
-        saved.update({name: value.get() for name, value in options.items()}, address=entry.get().strip())
-        private_write(SAVED, json.dumps(saved))
-        autostart("commander-guest", command("guest")[1:], saved["boot"])
+    # Only what was just changed is written: the server window may have cleared or imported the rest meanwhile.
+    def remember(name):
+        on = options[name].get()
+        if name == "boot":
+            options[name].set(not on)  # what it stays at if the next line fails
+            autostart("commander-guest", command("guest")[1:], on)
+            options[name].set(on)
+        prefs.save("guest", **{name: on})
 
     def pick(address):
         if not process:
@@ -205,14 +202,14 @@ def main():
         else:
             say(t("android.one_host") if len(hosts) == 1 else t("android.hosts") % len(hosts), True)
 
-    def trusted(key, der):
+    def trusted(pins, key, der):
         """Trust on first use: ask once per certificate, and again if it changes."""
         fingerprint = hashlib.sha256(der).hexdigest().upper()
         if pins.get(key) == fingerprint:
             return True
         if not ask(window, fingerprint, key in pins):
             return False
-        pins[key] = fingerprint
+        prefs.save("guest", pins={**pins, key: fingerprint})
         return True
 
     def connect(*_):
@@ -226,16 +223,21 @@ def main():
         if not browser:
             say(t("tk.needBrowser"))
             return
-        host, port = target
+        host, port, https = target
         der = certificate(host, port)
         key = f"{host}:{port}"
+        # "host:port" -> certificate fingerprint. Older versions kept the capitals that were typed.
+        pins = {name.lower(): pin for name, pin in prefs.read("guest").get("pins", {}).items()}
         if not der and key in pins:
             say(t("tk.wasEncrypted"))
             return
-        if der and not trusted(key, der):
+        if not der and https:
+            say(t("tk.noEncryption"))
+            return
+        if der and not trusted(pins, key, der):
             say(t("tk.notConnected"))
             return
-        remember()
+        prefs.save("guest", address=entry.get().strip())
         url = (f"{'https' if der else 'http'}://{host}:{port}/?name={quote(platform.node() or 'Computer')}"
                f"&lang={prefs.language()}&theme={prefs.read('settings').get('theme', '')}")
         # A profile of its own, so Disconnect closes exactly this window.
@@ -248,6 +250,15 @@ def main():
     def disconnect():
         if process:
             process.terminate()
+
+    def closed():
+        """Before its files are deleted: the browser would write them again."""
+        disconnect()
+        if process:
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                process.kill()
 
     connect_button = ttk.Button(buttons, text=t("connect"), style="Primary.TButton", command=connect)
     connect_button.pack(side="left", fill="x", expand=True, padx=(0, 8))
@@ -273,7 +284,6 @@ def main():
             connect()
 
     def close():
-        remember()
         if process and options["background"].get():
             window.iconify()  # keeps the connection; Disconnect first to really close
         else:
@@ -282,7 +292,7 @@ def main():
     footer = ttk.Frame(window)
     footer.pack(fill="x", pady=(12, 0))
     ttk.Button(footer, text=t("help.about"), style="Text.TButton", command=ui.open_help).pack(side="left")
-    ui.settings(window, footer, window.destroy).pack(side="right")
+    ui.settings(window, footer, window.destroy, closed).pack(side="right")
     window.protocol("WM_DELETE_WINDOW", close)
     watch()
     window.after(200, start)
