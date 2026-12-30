@@ -576,12 +576,13 @@ const touchscreen = async monitor => {  // without it, touch goes to the monitor
 const kept = () => canExtend() && (!/^(kde|krfb)$/.test(config.virtual) || !chip.socket);
 const removeKept = id => post('/admin', { action: 'unmonitor', for: id });
 
+const joined = (id, screen) => {  // with the screen that it had then
+  const [width, height, fps, zoom] = screen.split(' ').map(Number);
+  measured(id, { width, height, fps, zoom });
+};
 async function makeMonitor(id, held) {
   const device = devices.find(d => d.id === id);
-  if (!settings(id).size) {
-    const [width, height, fps, zoom] = (device?.screen || '1920 1080 60 1').split(' ').map(Number);
-    measured(id, { width, height, fps, zoom });
-  }
+  if (!settings(id).size) joined(id, device?.screen || '1920 1080 60 1');
   const before = details && new Set(details.screens);
   if (kept()) {
     await removeKept(id);
@@ -662,7 +663,11 @@ function follow() {
   const before = present;
   present = new Set(devices.filter(d => d.state === 'connected').map(d => d.id));
   for (const id of new Set([...before, ...mine.keys()])) if (!present.has(id)) retract(id);
-  for (const id of present) if (!before.has(id) && settings(id).extend && canExtend()) extend(id);
+  for (const { id, screen } of devices) {
+    if (!present.has(id) || before.has(id)) continue;
+    if (screen) joined(id, screen);  // it may have another one than the last time
+    if (settings(id).extend && canExtend()) extend(id);
+  }
 }
 
 // Make the video connections match what the server says.

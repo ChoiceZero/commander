@@ -442,7 +442,10 @@ class Media:
 
     def resize(self, size):
         """KDE sends no more pictures once their size has changed, so film again from the start."""
-        self.portal.resize(**size)
+        try:
+            self.portal.resize(**size)
+        except Exception as error:  # the size may have changed all the same
+            print(f"Could not change the monitor: {error}", file=sys.stderr)
         if self.pipeline:
             end(self.pipeline)
             self.film()
@@ -823,6 +826,7 @@ class Peer:
 
 GOODBYE = 200  # ms
 encoders, medias, peers, shared = {}, {}, {}, {}
+sharing = threading.Lock()  # for `shared`: each screen's first picture comes on a thread of its own
 
 
 def watch(pipeline, failed, web=None):
@@ -847,12 +851,13 @@ def share_chip(pipeline, chip):
     connection to the chip, so there must be only one: another one would use memory that is not its own."""
     if not chip:
         return
-    if chip not in shared:
-        shared[chip] = Gst.Pipeline.new(None)
-        shared[chip].add(Gst.ElementFactory.make(chip))
-        shared[chip].set_state(Gst.State.READY)
-    for context in shared[chip].get_contexts():
-        pipeline.set_context(context)
+    with sharing:
+        if chip not in shared:
+            shared[chip] = Gst.Pipeline.new(None)
+            shared[chip].add(Gst.ElementFactory.make(chip))
+            shared[chip].set_state(Gst.State.READY)
+        for context in shared[chip].get_contexts():
+            pipeline.set_context(context)
 
 
 def end(pipeline):

@@ -94,13 +94,13 @@ class Monitor(Portal):
         # KDE names a monitor after the program that asks, and keeps its place and scale under that name. So each guest
         # is a program of its own here, with its own connection. The portal only knows programs that have such a file.
         program = f"dev.commander.monitor.g{hashlib.sha256(guest.encode()).hexdigest()[:12]}"
+        bus = Gio.DBusConnection.new_for_address_sync(
+            Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION),
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION)
         self.entry = Path(GLib.get_user_data_dir(), "applications", program + ".desktop")
         self.entry.parent.mkdir(parents=True, exist_ok=True)
         name = re.sub(r"[^\w .-]", "", name)[:40]  # it comes from the other device
         self.entry.write_text(f"[Desktop Entry]\nType=Application\nName=Commander ({name})\nExec=true\nNoDisplay=true\n", encoding="utf-8")
-        bus = Gio.DBusConnection.new_for_address_sync(
-            Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION),
-            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION)
         for _ in range(10):
             try:
                 bus.call_sync(PORTAL + "Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.host.portal.Registry",
@@ -109,7 +109,12 @@ class Monitor(Portal):
             except GLib.Error:  # the file is not noticed yet, or an old portal: then a second monitor gets the same name
                 time.sleep(.05)
         options = {"restore_token": GLib.Variant("s", token)} if token else {}
-        super().__init__(done, 4, bus, film, persist_mode=GLib.Variant("u", 2), **options)  # 4: a new monitor
+        try:
+            super().__init__(done, 4, bus, film, persist_mode=GLib.Variant("u", 2), **options)  # 4: a new monitor
+        except Exception:  # nobody could close() this
+            self.entry.unlink(missing_ok=True)
+            bus.close_sync()
+            raise
 
     def started(self, results):
         self.entry.unlink(missing_ok=True)

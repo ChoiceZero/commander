@@ -421,6 +421,21 @@ gone.tracked, (gone.screen, gone.stylus) = 0, (os.open(os.devnull, os.O_WRONLY) 
 gone.touch(0, .5, .5, True)
 gone.close()
 gone.touch(0, .5, .5, True), gone.pen(.5, .5, 1, 0, 0, True, False)
+# if the pen cannot be made, the touchscreen does not stay
+class Half(inputs.Screen):
+    def _create(self, label, *_, **__):
+        if "pen" in label:
+            raise OSError("full")
+        return 7
+
+
+closed, real_os, inputs.os = [], inputs.os, types.SimpleNamespace(close=lambda fd: closed.append(fd))
+try:
+    Half()
+    raise AssertionError("made without a pen")
+except OSError:
+    inputs.os = real_os
+assert closed == [7]
 
 
 class Frames(inputs.Touches):

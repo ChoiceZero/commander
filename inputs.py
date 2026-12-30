@@ -1,4 +1,5 @@
 """Mouse, keyboard and multi-touch injection for Linux (uinput) and Windows (SendInput). Standard library only."""
+import contextlib
 import ctypes
 import os
 import socket
@@ -203,8 +204,12 @@ class Screen(Touches):
         self.screen = self._create(f"commander touchscreen{name}", (1, 3), (0x14A,), absolute=(0, 1, 0x2F, 0x35, 0x36, 0x39),
                                    direct=True)
         # pen near, tip, side button; X, Y, pressure and tilt
-        self.stylus = self._create(f"commander pen{name}", (1, 3), (0x140, 0x14A, 0x14B), absolute=(0, 1, 0x18, 0x1A, 0x1B),
-                                   direct=True)
+        try:
+            self.stylus = self._create(f"commander pen{name}", (1, 3), (0x140, 0x14A, 0x14B),
+                                       absolute=(0, 1, 0x18, 0x1A, 0x1B), direct=True)
+        except OSError:
+            os.close(self.screen)
+            raise
 
     @staticmethod
     def _create(label, types, keys, relative=(), absolute=(), direct=False):
@@ -268,9 +273,11 @@ def put_on(device, monitor):
     name = ioctl(device, 0x8040552C, bytes(64)).rstrip(b"\0").decode()  # UI_GET_SYSNAME
     for _ in range(20):  # KDE notices a new device a moment later
         for event in Path("/sys/class/input", name).glob("event*"):
-            if not subprocess.run(["busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{event.name}",
-                                   "org.kde.KWin.InputDevice", "outputName", "s", monitor], stderr=subprocess.DEVNULL).returncode:
-                return
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                if not subprocess.run(["busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{event.name}",
+                                       "org.kde.KWin.InputDevice", "outputName", "s", monitor],
+                                      stderr=subprocess.DEVNULL, timeout=1).returncode:
+                    return
         time.sleep(0.1)
     raise OSError(f"KDE does not know the input device {name}")
 
@@ -285,20 +292,22 @@ class UInput(Screen):
         self.keyboard = self._create("commander keyboard", (1,), range(1, 128))
         self.table = None
         self.screens = {}  # the name of a guest's own monitor -> what touches only that
+        self.changing = threading.Lock()  # one own_screen at a time
 
     def own_screen(self, monitor, on):
-        old = self.screens.pop(monitor, None)
-        if old:
-            old.close()
-        if on:
-            screen = Screen(" " + monitor[-40:])  # KDE keeps its settings by this name
-            try:
-                put_on(screen.screen, monitor)
-                put_on(screen.stylus, monitor)
-            except OSError:
-                screen.close()
-                raise
-            self.screens[monitor] = screen
+        with self.changing:
+            old = self.screens.pop(monitor, None)
+            if old:
+                old.close()
+            if on:
+                screen = Screen(" " + monitor[-40:])  # KDE keeps its settings by this name
+                try:
+                    put_on(screen.screen, monitor)
+                    put_on(screen.stylus, monitor)
+                except OSError:
+                    screen.close()
+                    raise
+                self.screens[monitor] = screen
 
     def lift(self):
         super().lift()
