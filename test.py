@@ -83,6 +83,14 @@ def call(path, data=None, key=None, headers=None):
         return error.code, None
 
 
+def refused_whole():
+    """An unencrypted guest is refused only once its request was read: otherwise closing resets the connection, and the answer can get lost."""
+    with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5) as plain:
+        plain.sendall(b"POST /join HTTP/1.1\r\nHost: 192.0.2.1\r\nContent-Length: 200000\r\n\r\n" + b'{"pin":"'.ljust(199_998) + b'"}')
+        with plain.makefile("rb") as answer:
+            assert answer.read().startswith(b"HTTP/1.1 403 ")
+
+
 def inject(*events, key=None, host=None, end=True):
     """Send events over the input socket, as the host app does. Returns the HTTP status."""
     port = srv.server_address[1]
@@ -670,6 +678,7 @@ else:
     port = srv.server_address[1]
     assert srv.pairing_link("192.0.2.1") == f"https://192.0.2.1:{port}/#pin={srv.pin}&fp={tls[1]}"
     assert call("/join", {"pin": srv.pin}, headers={"Host": "192.0.2.1"})[0] == 403  # plain HTTP guest
+    refused_whole()
     with socket.create_connection(("127.0.0.1", port), timeout=5) as plain:
         plain.sendall(b"GET /?name=x HTTP/1.1\r\nHost: 192.0.2.1:8080\r\nConnection: close\r\n\r\n")
         assert b"Location: https://192.0.2.1:8080/?name=x" in plain.recv(500)
@@ -1182,6 +1191,7 @@ def check_outside(kind, token):
         assert hashlib.sha256(der).hexdigest().upper() == mark
         assert os.name == "nt" or (home / ".commander" / "tls.key").stat().st_mode & 0o077 == 0
         assert call("/join", {"token": token}, headers={"Host": "192.0.2.1"})[0] == 403  # plain HTTP guest
+        refused_whole()
         with socket.create_connection(srv.server_address, timeout=5) as plain:
             plain.sendall(b"GET /?name=x HTTP/1.1\r\nHost: 192.0.2.1:8080\r\nConnection: close\r\n\r\n")
             assert b"Location: https://192.0.2.1:8080/?name=x\r\n" in plain.recv(500)

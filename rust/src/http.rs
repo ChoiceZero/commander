@@ -210,7 +210,7 @@ impl Connection {
             }
             "GET" => self.get(request),
             "POST" => {
-                let result = if insecure { Some((403, json!({}))) } else { self.post(request)? };
+                let result = self.post(request, insecure)?;
                 let (status, result) = result.unwrap_or((400, json!({})));
                 self.last |= insecure || status == 400; // it is unclear where the next request starts
                 self.reply(status, JSON, result.to_string().as_bytes())
@@ -371,7 +371,7 @@ impl Connection {
     // ---------- POST ----------
 
     /// The status and the body of the answer. None: the request makes no sense.
-    fn post(&mut self, request: &Request) -> io::Result<Option<(u16, Value)>> {
+    fn post(&mut self, request: &Request, insecure: bool) -> io::Result<Option<(u16, Value)>> {
         let length = request.header("Content-Length").parse().unwrap_or(0);
         if length == 0 || length > MAX_BODY {
             return Ok(None);
@@ -379,6 +379,9 @@ impl Connection {
         let mut body = vec![0; length];
         self.stream.read_exact(&mut body)?;
         let Ok(data @ Value::Object(_)) = serde_json::from_slice(&body) else { return Ok(None) };
+        if insecure { // only now: closing with something unread resets the connection, and the answer can get lost
+            return Ok(Some((403, json!({}))));
+        }
         let (server, key) = (self.server.clone(), request.header("X-Key"));
         let host = self.is_host(request, key);
         Ok(match request.path.as_str() {

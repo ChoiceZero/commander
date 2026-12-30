@@ -466,10 +466,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            data = self.body()  # read it even to refuse it, or closing resets the connection and the answer can get lost
             if self.insecure():
                 self.close_connection = True
                 return self.reply(403)
-            data = self.body()
             if self.path == "/admin" and self.is_host():
                 result = self.admin(data)  # outside the lock: it runs other programs
             else:
