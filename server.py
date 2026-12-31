@@ -48,10 +48,14 @@ MDNS = re.compile(r"(a=candidate:\S+ \d+ \S+ \d+ )[\w-]+\.local\b")
 def private_write(path, text):
     """Write a file only this user can read, without ever leaving it half written."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".tmp")
-    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-        file.write(text)
-    os.replace(temp, path)
+    temp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")  # the control window may write the same file now
+    opened = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(opened, "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def read_devices(store):
@@ -105,6 +109,7 @@ class Server(ThreadingHTTPServer):
         self.version = 0
         self.epoch = 0  # a new value makes the host page start a fresh video connection
         self.sessions = {}  # session key -> session
+        self.replaced = {}  # device id -> the key of its session that a newer one replaced
         self.store = store
         self.devices = read_devices(store)  # "once" marks one that is not saved and ends with its session
 
@@ -392,8 +397,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, result)
         elif url.path == "/poll":
             session = self.session()
-            if not session:
-                return self.reply(403)
+            if not session:  # replaced between two polls: it has to know, or it would come back
+                return self.reply(200, {"state": "replaced"}) if self.headers.get("X-Key") in server.replaced.values() else self.reply(403)
             try:
                 self.reply(200, session["queue"].get(timeout=20))
             except queue.Empty:
@@ -453,7 +458,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 for line in sender.stdout:
                     line = line.strip()
-                    size = bytes([len(line)]) if len(line) < 126 else b"\x7e" + len(line).to_bytes(2, "big")
+                    size = (bytes([len(line)]) if len(line) < 126 else b"\x7e" + len(line).to_bytes(2, "big") if len(line) < 65536
+                            else b"\x7f" + len(line).to_bytes(8, "big"))
                     self.wfile.write(b"\x81" + size + line)
                 self.wfile.write(b"\x88\x00")  # it ended: close
             except (OSError, ValueError):
@@ -668,7 +674,10 @@ class Handler(BaseHTTPRequestHandler):
             name = str(data.get("name", "")).strip()[:40] or "Unnamed device"
         # One session per device: a reloaded guest replaces its old one.
         for key in [k for k, s in server.sessions.items() if s["id"] == device_id]:
-            server.passes.users.pop(server.sessions.pop(key).get("pass"), None)
+            server.replaced[device_id] = key  # first, as a poll looks for the session and then here
+            old = server.sessions.pop(key)
+            old["queue"].put({"state": "replaced"})  # if that is another window, it must not come back by itself
+            server.passes.users.pop(old.get("pass"), None)
         # Browsers hide LAN addresses behind *.local names that often fail to resolve,
         # so remember the real ones and write them back into the SDP.
         client_ip = server.lan_ip if ip.startswith("127.") else ip

@@ -206,13 +206,15 @@ The last package is only for Intel. What compresses then:
 | AMD Radeon RX 7000 and newer, and processors with such graphics | AV1 |
 | NVIDIA, older AMD, ARM boards, virtual machines | none, so the processor does it: in the browser, or with one of the encoders below |
 
-Only the 8th generation Intel chip, NVIDIA and a computer without a video driver have been tried so far. `sender.py` tests each encoder when it starts, so one that fails is not used. With several graphics chips it takes one that compresses, and if that one cannot read what the other drew, the picture goes through normal memory. NVIDIA's own encoder (NVENC) is left out on purpose, but [you can bring it](docs/en/help.md#use-your-own-encoder): one small file makes H.264 on NVIDIA alone or beside another chip.
+Only the 8th generation Intel chip, NVIDIA and a computer without a video driver have been tried so far. `sender.py` tests each encoder when it starts, so one that fails is not used. With several graphics chips it takes one that compresses, and if that one cannot read what the other drew, the picture goes through normal memory. NVIDIA's own encoder (NVENC) is left out on purpose, but you can bring it, see below.
 
 Without these packages, or with **Encoder** set to **Browser**, Chrome does it as before. The Intel driver is free of charge, but parts of it are not open source.
 
 ### Encoders
 
 Each file in [`encoders/`](encoders) describes one encoder, and `sender.py` knows nothing else about them. The host app lists them under **Screen**, **Encoder**, and can swap them while sharing. Your own go in `~/.commander/encoders`, where a file with the same name replaces one of these. The [help page](docs/en/help.md#use-your-own-encoder) explains the format.
+
+The first setup shows what the computer has and marks the encoder that should be fastest: Automatic if a graphics chip can compress VP8, VP9 or AV1, else other hardware such as NVENC, else Automatic, where the browser compresses. If packages are missing for that, it shows the command that installs them on Ubuntu. It judges by what the hardware can do and does not measure speed. It also adds H.264 and H.265 with one click, on NVIDIA (NVENC), on Intel and AMD graphics, and H.264 on the processor with x264. The files for these in [`encoders/optional`](encoders/optional) only call what is already installed. [Where to get them](docs/en/help.md#where-to-get-h264-h265-and-nvenc).
 
 **VP8 (Commander, experimental)** is an encoder of our own, in [`rust/src/vp8`](rust/src/vp8), written from [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386) without other packages. It is also on its own at [commander-vp8](https://github.com/ChoiceZero/commander-vp8); a change to one has to go to the other too. Every VP8 decoder shows what it makes. It is made for desktops and works on the processor:
 
@@ -232,7 +234,7 @@ Measured at 1080p with a limit of 20 Mbit/s, on a processor with 6 cores (time f
 
 It predicts only from the last picture and moves by whole pixels, so film takes more bits than it should. Automatic never picks it. `sender.py` loads it from `rust/target/release`, so build it first with `cargo build --release` in `rust/`.
 
-The encoders that come with Commander only make VP8, VP9 and AV1. Google and the Alliance for Open Media license those without royalties; the company Sisvel does claim patents on VP9 and AV1 and asks device makers for fees. Please do not send one for H.264 or H.265: distributing those can cost license fees. People may bring their own H.264 encoder, and then it is up to them whether they may use it.
+The encoders that come with Commander only make VP8, VP9 and AV1. Google and the Alliance for Open Media license those without royalties; the company Sisvel does claim patents on VP9 and AV1 and asks device makers for fees. Please do not send one for H.264 or H.265: distributing those can cost license fees. The files in `encoders/optional` contain no encoder and do nothing until somebody adds them. People may bring their own encoder for those formats, and then it is up to them whether they may use it.
 
 ## Extend instead of mirror
 

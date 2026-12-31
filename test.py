@@ -164,7 +164,7 @@ assert inject(click, host="evil.example") == 404
 assert srv.backend.events == []
 
 # the host page and sender.py: messages of any size go both ways, nobody else gets in, and it ends with the page
-commander.SENDER = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print(line.strip()[::-1], flush=True)\nprint('bye')"]
+commander.SENDER = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print('y' * 70000 if line == 'long\\n' else line.strip()[::-1], flush=True)\nprint('bye')"]
 where = f"Host: localhost:{srv.server_address[1]}\r\nSec-WebSocket-Key: x\r\n\r\n".encode()
 for key, status in (("", b"404"), (srv.host_key, b"101")):
     sock = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5)
@@ -176,6 +176,8 @@ for key, status in (("", b"404"), (srv.host_key, b"101")):
     if status == b"101":
         assert talk(sock, "abc" * 50) == (0x81, "cba" * 50) and talk(sock, "x" * 127)[1] == "x" * 127
         assert talk(sock, "short") == (0x81, "trohs")
+        sock.sendall(b"\x81\x84" + bytes(4) + b"long")
+        assert exactly(sock, 10) == b"\x81\x7f" + (70000).to_bytes(8, "big") and exactly(sock, 70000) == b"y" * 70000
         sock.sendall(b"\x88\x80" + bytes(4))
         assert exactly(sock, 7) == b"\x81\x03bye\x88\x00"
     sock.close()
@@ -209,6 +211,19 @@ else:  # the added extension comes after the others, and the picture stays whole
     assert sender.encoders["either.json"].error is None, sender.encoders["either.json"].error
     assert sender.encoders["either.json"].about["encoder"].startswith("vp8enc")
     assert sender.Gst.ElementFactory.make("commanderav1pay")
+    # the optional ones are only offered, until one is added to the user's own. One that is there already is not touched.
+    offered = {o["id"]: o for o in sender.optional()}
+    assert offered and all(o["name"] and o["needs"] and o["hardware"] <= o["there"] for o in offered.values()), offered
+    sender.add("../intel-vp8.json", mine), sender.add("nothing.json", mine), sender.add("processor-h264.json", mine / "new")
+    assert [path.name for path in (mine / "new").iterdir()] == ["processor-h264.json"] and not (mine / "intel-vp8.json").exists()
+    (mine / "nvidia-h264.json").write_text("mine")
+    sender.add("nvidia-h264.json", mine)
+    assert (mine / "nvidia-h264.json").read_text() == "mine"
+    # what the advice in the host app is based on
+    for card, vendor in (("card0", "0x10de"), ("card1", "0x8086"), ("card2", "0x1234")):
+        (mine / "class/drm" / card / "device").mkdir(parents=True)
+        (mine / "class/drm" / card / "device/vendor").write_text(vendor + "\n")
+    assert sender.computer(mine)["graphics"] == ["Intel", "NVIDIA"] and sender.computer(mine / "none")["graphics"] == []
     # AV1 packets put together again are the picture, without its first mark, which must not be sent
     def size(n):
         return bytes([n & 127 | 128, n >> 7]) if n > 127 else bytes([n])
@@ -305,6 +320,8 @@ else:  # the added extension comes after the others, and the picture stays whole
         assert said[-1]["state"] == "failed" and said[-1]["error"] and not sender.peers
 for file in Path("encoders").glob("*.json"):  # what comes with Commander must be free of royalties
     assert json.loads(file.read_text())["codec"] in ("VP8", "VP9", "AV1"), file
+for file in Path("encoders/optional").glob("*.json"):  # these only call what the user installed
+    assert {"name", "codec", "encoder", "needs"} <= set(json.loads(file.read_text())) and not Path("encoders", file.name).exists(), file
 
 # Commander's own encoder: a decoder that somebody else wrote shows exactly the pixels it thinks it sent
 library = Path("rust/target/release/libcommander_vp8.so")
@@ -482,6 +499,15 @@ assert guest("disconnect", key) == 200 and devices()[0]["state"] == "disconnecte
 assert guest("connect", key) == 200 and devices()[0]["state"] == "connected"
 assert guest("leave", key) == 200 and devices()[0]["state"] == "offline"
 
+# a save that fails leaves nothing behind
+folder = Path(tempfile.mkdtemp())
+(folder / "taken").mkdir()
+try:
+    commander.private_write(folder / "taken", "x")
+    raise AssertionError("it wrote over a folder")
+except OSError:
+    assert [path.name for path in folder.iterdir()] == ["taken"]
+
 # the pairing survives a server restart, with no PIN and no Accept
 srv.shutdown()
 srv = start(store)
@@ -489,9 +515,16 @@ assert devices()[0]["state"] == "offline"
 assert call("/join", {"token": "nope"})[0] == 401
 key = call("/join", {"token": token, "standby": True})[1]["key"]
 assert devices()[0]["state"] == "disconnected"
+assert event(key) == {"state": "disconnected"}
+answer = []
+poll = threading.Thread(target=lambda: answer.append(event(key)))
+poll.start()
+time.sleep(0.2)
 again = call("/join", {"token": token})[1]["key"]
+poll.join(2)
+assert answer == [{"state": "replaced"}]  # so that the older window stays away
 assert len(devices()) == 1 and devices()[0]["state"] == "connected"
-assert call("/poll", key=key)[0] == 403  # replaced by the newer session
+assert event(key) == {"state": "replaced"} and call("/poll", key="x")[0] == 403  # also if it was not asking just then
 
 # forget ends the pairing
 assert control("forget", devices()[0]["id"]) == 200
@@ -607,6 +640,7 @@ def slow_monitor(_size, number):
 
 
 real_monitor, monitors.start = monitors.start, slow_monitor
+real_kind, monitors.kind = monitors.kind, lambda: ""  # whatever this desktop has installed
 srv.extend = ["800x600"]
 assert admin("stop") == 200
 both = [threading.Thread(target=admin, args=("start",)) for _ in range(2)]
@@ -636,7 +670,7 @@ assert admin("stop") == 200
 srv.stopping = True  # nothing is added behind the back of the final clean-up
 assert not srv.add_monitor("800x600") and not srv.monitors
 srv.stopping = False
-monitors.start, srv.extend = real_monitor, []
+monitors.start, monitors.kind, srv.extend = real_monitor, real_kind, []
 assert admin("start") == 200
 login, changed = commander.autostart, []
 commander.autostart = lambda *a: changed.append(a)
@@ -968,8 +1002,17 @@ assert.deepEqual(['0.0.0', '0.0.1', '0.0.2-beta.1', '0.0.2-nightly.1'].map(offer
     # settings files: every field is checked
     script = Path(__file__).with_name("pages.html").read_text(encoding="utf-8")
     functions = script[script.index("const KEYS ="):script.index("function apply(")]
+    host_page = Path(__file__).with_name("host.html").read_text(encoding="utf-8")
+    functions += host_page[host_page.index("const DEFAULTS ="):host_page.index("function settings(id)")]
     subprocess.run(["node", "-e", "const STRINGS = {en: {}, es: {}}, native = null;" + functions + """
 const assert = require('assert');
+// what the host app really saves for a device comes back, without the desktop's permission to film
+globalThis.localStorage = { 'device:0123456789abcdef': JSON.stringify({ ...DEFAULTS, extend: true, size: '1920x1080@60', zoom: 1.5, token: 'secret' }) };
+Object.defineProperty(localStorage, 'getItem', { value: key => localStorage[key] });
+const exported = JSON.stringify(collect());
+assert(!exported.includes('secret') && !exported.includes('token'));
+assert.equal(JSON.parse(parseImport(exported).settings['device:0123456789abcdef']).size, '1920x1080@60');
+assert.equal(typeof parseImport(JSON.stringify({ app: 'commander', formatVersion: 1, settings: { 'device:0123456789abcdef': JSON.stringify({ ...DEFAULTS, token: undefined }) } })), 'object');
 const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
 const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
 for (const good of [file({ prefs: '{"fps":"120","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1', rotate: 12.5, wall: 2, fps: 30, mbps: 5 })),
@@ -1244,8 +1287,16 @@ def check_outside(kind, token):
     assert control("disconnect", device["id"]) == 200 and event(key) == {"state": "disconnected"}
     assert call("/offer", {"to": device["id"], "offer": "o2", "sdp": sdp}, srv.host_key)[0] == 200  # not delivered
     assert guest("connect", key) == 200 and event(key) == {"state": "connected"} and devices()[0]["epoch"] > epoch
+    answer = []
+    poll = threading.Thread(target=lambda: answer.append(event(key)))
+    poll.start()
+    time.sleep(0.2)
     again = call("/join", {"token": token})[1]["key"]
-    assert call("/poll", key=key)[0] == 403 and len(devices()) == 1  # replaced by the newer session
+    poll.join(2)
+    assert answer == [{"state": "replaced"}]
+    before = state()["version"]
+    assert guest("nothing", again) == 409 and call("/join", {"token": "nope"})[0] == 401 and state()["version"] == before
+    assert event(key) == {"state": "replaced"} and call("/poll", key="x")[0] == 403 and len(devices()) == 1  # also if it was not asking just then
     assert guest("leave", again) == 200 and devices() == [{"id": device["id"], "name": "Phone ñ", "state": "offline", "paired": True}]
 
     # rejected, cancelled, allowed once

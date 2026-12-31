@@ -215,21 +215,25 @@ class Screen(Touches):
     def _create(label, types, keys, relative=(), absolute=(), direct=False):
         from fcntl import ioctl
         fd = os.open("/dev/uinput", os.O_WRONLY)
-        for request, values in ((0x40045564, types), (0x40045565, keys),
-                                (0x40045566, relative), (0x40045567, absolute)):
-            for value in values:
-                ioctl(fd, request, value)
-        if direct:
-            ioctl(fd, 0x4004556E, 1)  # INPUT_PROP_DIRECT: a touchscreen, not a touchpad
-        for axis in absolute:
-            # A touchscreen needs a size: 200 units per millimetre makes it about 33 cm.
-            resolution = 200 if direct and axis in (0, 1, 0x35, 0x36) else 0
-            low, high = 0, 9 if axis == 0x2F else 65535
-            if axis in (0x1A, 0x1B):  # tilt in degrees, 57 to the radian
-                low, high, resolution = -90, 90, 57
-            ioctl(fd, 0x401C5504, struct.pack("H2x6i", axis, 0, low, high, 0, 0, resolution))
-        ioctl(fd, 0x405C5503, struct.pack("4H80sI", 6, 1, 1, 1, label.encode(), 0))
-        ioctl(fd, 0x5501)
+        try:
+            for request, values in ((0x40045564, types), (0x40045565, keys),
+                                    (0x40045566, relative), (0x40045567, absolute)):
+                for value in values:
+                    ioctl(fd, request, value)
+            if direct:
+                ioctl(fd, 0x4004556E, 1)  # INPUT_PROP_DIRECT: a touchscreen, not a touchpad
+            for axis in absolute:
+                # A touchscreen needs a size: 200 units per millimetre makes it about 33 cm.
+                resolution = 200 if direct and axis in (0, 1, 0x35, 0x36) else 0
+                low, high = 0, 9 if axis == 0x2F else 65535
+                if axis in (0x1A, 0x1B):  # tilt in degrees, 57 to the radian
+                    low, high, resolution = -90, 90, 57
+                ioctl(fd, 0x401C5504, struct.pack("H2x6i", axis, 0, low, high, 0, 0, resolution))
+            ioctl(fd, 0x405C5503, struct.pack("4H80sI", 6, 1, 1, 1, label.encode(), 0))
+            ioctl(fd, 0x5501)
+        except OSError:
+            os.close(fd)
+            raise
         return fd
 
     @staticmethod
@@ -276,7 +280,7 @@ def put_on(device, monitor):
             with contextlib.suppress(subprocess.TimeoutExpired):
                 if not subprocess.run(["busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{event.name}",
                                        "org.kde.KWin.InputDevice", "outputName", "s", monitor],
-                                      stderr=subprocess.DEVNULL, timeout=1).returncode:
+                                      stderr=subprocess.DEVNULL, timeout=5).returncode:
                     return
         time.sleep(0.1)
     raise OSError(f"KDE does not know the input device {name}")

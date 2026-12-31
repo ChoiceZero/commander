@@ -115,6 +115,13 @@ function crashed(error) {
 addEventListener('error', event => event.error && crashed(event.error));
 addEventListener('unhandledrejection', event => crashed(event.reason));
 
+// Linux: the encoder that Automatic takes. A graphics chip, with the format that most devices show best.
+const automatic = encoders => ['VP8', 'VP9', 'AV1'].map(codec => encoders.find(e => e.chip && !e.error && e.codec === codec)).find(Boolean);
+// The id of the fastest one, '' for Automatic. Hardware leaves the processor alone, whatever the format.
+const fastest = encoders => automatic(encoders) ? '' : (encoders.find(e => e.hardware && !e.error) || { id: '' }).id;
+const encoderOptions = (encoders, best = fastest(encoders)) => [['', t('host.encoderAuto')], ['browser', t('host.encoderBrowser')], ...encoders.map(e => [e.id, e.name, !!e.error])]
+  .map(([id, name, disabled = false]) => Object.assign(new Option(id === best ? t('host.encoderBest', { name }) : name, id), { disabled }));
+
 // This device's addresses on the local network come all at once. Browsers then look for others for 100 ms more, in vain.
 const gathered = pc => new Promise(done => {
   let quiet;

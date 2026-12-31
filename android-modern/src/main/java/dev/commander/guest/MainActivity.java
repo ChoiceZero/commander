@@ -8,7 +8,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import android.net.http.SslCertificate;
 import android.net.http.SslError;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -53,20 +52,7 @@ import com.google.zxing.client.android.Intents;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
 
-import org.json.JSONObject;
-
-import java.io.IOException;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
-import java.net.InterfaceAddress;
-import java.net.NetworkInterface;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Collections;
 import java.util.Map;
-import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -76,7 +62,6 @@ public class MainActivity extends AppCompatActivity {
     /** What the host app's QR code holds: its address, the PIN and, if encrypted, its certificate. */
     static final Pattern CODE = Pattern.compile(
             "(https?://[A-Za-z0-9][A-Za-z0-9.-]*:\\d{1,5})/#pin=(\\d{6})(?:&fp=([0-9A-F]{64}))?");
-    private static final int DISCOVERY_PORT = 47811;
     private String unstarted;  // the host whose background service still has to start
     private WebView web;
     private WifiManager.WifiLock wifi;
@@ -200,7 +185,8 @@ public class MainActivity extends AppCompatActivity {
                     .show();
         }
         try {
-            startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
+            startForegroundService(new Intent(this, ConnectionService.class)
+                    .putExtra("title", getString(R.string.staying, host)).putExtra("text", getString(R.string.paused)));
             unstarted = null;
         } catch (IllegalStateException asleep) {
             unstarted = host;  // Android 12+ refuses while the screen is off, as when a cable opened the app: onResume retries
@@ -337,7 +323,7 @@ public class MainActivity extends AppCompatActivity {
         sheet.show();
     }
 
-    /** Broadcasts on every network, including USB tethering, and lists whoever answers. */
+    /** Lists the computers that run Commander. */
     private void discover(TextView state, LinearLayout hosts) {
         hosts.removeAllViews();
         // The shapes that morph say it is searching, in place of the dot.
@@ -346,41 +332,7 @@ public class MainActivity extends AppCompatActivity {
         state.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null);
         state.setText(R.string.searching);
         new Thread(() -> {
-            Set<String> found = new LinkedHashSet<>();
-            try (DatagramSocket socket = new DatagramSocket()) {
-                socket.setBroadcast(true);
-                socket.setSoTimeout(500);
-                byte[] question = "commander?".getBytes(StandardCharsets.US_ASCII);
-                Set<InetAddress> targets = new LinkedHashSet<>();
-                targets.add(InetAddress.getByName("255.255.255.255"));
-                for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                    for (InterfaceAddress address : network.getInterfaceAddresses()) {
-                        if (address.getBroadcast() != null) targets.add(address.getBroadcast());
-                    }
-                }
-                for (InetAddress target : targets) {
-                    try {
-                        socket.send(new DatagramPacket(question, question.length, target, DISCOVERY_PORT));
-                    } catch (IOException unreachable) {
-                        // try the other networks
-                    }
-                }
-                long end = System.currentTimeMillis() + 1500;
-                while (System.currentTimeMillis() < end) {
-                    DatagramPacket reply = new DatagramPacket(new byte[512], 512);
-                    try {
-                        socket.receive(reply);
-                        JSONObject host = new JSONObject(
-                                new String(reply.getData(), 0, reply.getLength(), StandardCharsets.UTF_8));
-                        found.add(host.getString("name") + "\n" + reply.getAddress().getHostAddress()
-                                + ":" + host.getInt("port"));
-                    } catch (Exception ignored) {
-                        // timeout, or not a Commander host
-                    }
-                }
-            } catch (IOException noNetwork) {
-                // the list stays empty
-            }
+            Set<String> found = Discovery.search();
             runOnUiThread(() -> {
                 if (!state.isAttachedToWindow()) return;
                 searching.setVisibility(View.GONE);
@@ -442,7 +394,7 @@ public class MainActivity extends AppCompatActivity {
             /** The host signs its own certificate, so trust it on first use and remember it. */
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                String fingerprint = fingerprint(error.getCertificate());
+                String fingerprint = Address.fingerprint(error.getCertificate());
                 String known = target.trusted(preferences());
                 if (!host.equalsIgnoreCase(Uri.parse(error.getUrl()).getHost()) || fingerprint == null) {
                     handler.cancel();
@@ -520,20 +472,6 @@ public class MainActivity extends AppCompatActivity {
         web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&theme=" + (dark ? "dark" : "light")
                 + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL)
                 + (pin == null ? "" : "#pin=" + pin));
-    }
-
-    private static String fingerprint(SslCertificate certificate) {
-        byte[] der = SslCertificate.saveState(certificate).getByteArray("x509-certificate");
-        if (der == null) return null;
-        try {
-            StringBuilder text = new StringBuilder();
-            for (byte b : MessageDigest.getInstance("SHA-256").digest(der)) {
-                text.append(text.length() == 0 ? "" : ":").append(String.format("%02X", b));
-            }
-            return text.toString();
-        } catch (NoSuchAlgorithmException impossible) {
-            return null;
-        }
     }
 
     private void disconnect() {

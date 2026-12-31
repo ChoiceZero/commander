@@ -1,0 +1,9 @@
+{
+ "name": "H.264 (NVIDIA NVENC)",
+ "codec": "H264",
+ "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
+ "format": "NV12",
+ "plain_format": "BGRx",
+ "buffer": "vbv-buffer-size",
+ "needs": "libnvidia-encode, gstreamer1.0-plugins-bad"
+}

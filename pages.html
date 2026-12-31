@@ -123,12 +123,15 @@ const PREFS = { touch: oneOf('screen', 'direct', 'trackpad'), fps: oneOf('auto',
                 scale: oneOf('1', '0.75', '0.5', 'fit'), codec: oneOf('', 'H264', 'VP8', 'VP9', 'AV1', 'H265'), pointer: flag,
                 mouse: oneOf('mouse', 'touch'), pen: oneOf(true, false, 'pen', 'mouse', 'off'), keys: flag, turn: flag, awake: flag,
                 exit: oneOf('Alt+Shift', 'Control+Shift', 'Control+Alt', 'off'), muted: flag };
-const DEVICE = { screen: v => typeof v === 'string' && /^\d{0,2}$/.test(v), control: flag, pointer: flag, keyboard: flag,
+const DEVICE = { extend: flag, size: v => typeof v === 'string' && /^(\d+x\d+@\d+)?$/.test(v), zoom: between(1, 3),
+                 screen: v => typeof v === 'string' && /^\d{0,2}$/.test(v), control: flag, pointer: flag, keyboard: flag,
                  fps: between(5, 240), mbps: between(1, 100), wall: oneOf(1, 2, 3, 4), left: between(0, 99), top: between(0, 99), width: between(1, 100), height: between(1, 100),
                  rotate: between(0, 359), flip: flag, brightness: between(-50, 50), contrast: between(-50, 50) };
 function collect() {
   const settings = {};
   for (const key of Object.keys(localStorage)) if (KEYS.test(key)) settings[key] = localStorage.getItem(key);
+  // The desktop's permission to film a monitor only counts on this computer, and is nobody else's business.
+  for (const key of Object.keys(settings)) if (key.startsWith('device:')) settings[key] = JSON.stringify({ ...JSON.parse(settings[key]), token: undefined });
   const data = { app: 'commander', formatVersion: 1, exportedAt: new Date().toISOString(), settings };
   if (native) data.native = Object.fromEntries(Object.keys(APP_KEYS).map(k => [k, state()[k]]));
   return data;
@@ -205,6 +208,73 @@ function updateBox() {
   return [result, button('update.check', check)];
 }
 
+// ---- Linux: what compresses the picture. sender.py tells what this computer has, and which encoders work on it. ----
+const sender = { computer: null, encoders: null, optional: [], problem: '' }, encoderBox = el('div', { id: 'encoders' });
+// Resolves when it is known whether there is a choice here at all: other computers refuse the connection.
+function askSender() {
+  return sender.ready = sender.ready || new Promise(done => {
+    const socket = sender.socket = new WebSocket(`ws://${location.host}/sender?key=${sessionStorage.getItem('hostKey')}`);
+    socket.onmessage = ({ data }) => {
+      Object.assign(sender, JSON.parse(data));
+      const added = sender.encoders && sender.encoders.find(e => e.id === sender.adding);
+      if (added || sender.problem) sender.adding = '';
+      if (added && !added.error) localStorage.setItem('encoder', added.id);  // Automatic would never take it
+      drawEncoders();
+      done();
+    };
+    socket.onclose = () => {
+      Object.assign(sender, { ready: null, problem: sender.adding ? t('host.failed') : sender.problem, adding: '' });  // the next Add connects again
+      drawEncoders();
+      done();
+    };
+    addEventListener('focus', () => socket.readyState === WebSocket.OPEN && socket.send('{"do":"list"}'));
+  });
+}
+async function add(id) {
+  Object.assign(sender, { adding: id, problem: '' });
+  drawEncoders();
+  await askSender();
+  sender.socket.send(JSON.stringify({ do: 'add', name: id }));
+}
+// What is fastest on this computer, and what is missing for it.
+function advice() {
+  const { computer, encoders, optional } = sender, chip = automatic(encoders), mine = encoders.find(e => e.id === fastest(encoders));
+  const own = id => encoders.some(e => e.id === id);
+  // GStreamer, or the driver of an Intel chip, which may well compress VP8
+  const missing = computer.graphics.length && (!encoders.length || computer.graphics.includes('Intel') && !optional.some(o => o.there && /^chip/.test(o.id)));
+  const offer = !chip && !mine && !missing && optional.find(o => o.there && o.hardware && !own(o.id));
+  return chip ? { text: t('setup.fastChip', { codec: chip.codec }) } : mine ? { text: t('setup.fastOwn', { name: mine.name }) }
+    : missing ? { text: t(computer.install ? 'setup.fastInstall' : 'setup.fastHelp'), install: computer.install }
+    : offer ? { text: t('setup.fastAdd', { name: offer.name }), offer }
+    : { text: t('setup.fastNone') + (computer.threads <= 4 ? ' ' + t('setup.fewThreads') : '') };
+}
+function drawEncoders() {
+  const { computer, encoders, optional, problem, adding } = sender;
+  if (!computer) return;
+  const rows = [el('p', { className: 'muted', textContent: t('setup.computer',
+    { graphics: computer.graphics.join(' + ') || t('setup.noGraphics'), threads: computer.threads }) })];
+  if (!encoders) rows.push(el('p', { textContent: t('setup.testing'), role: 'status' }));
+  else {
+    const { text, offer, install } = advice(), select = el('select', { id: 'encoder', onchange: () => localStorage.setItem('encoder', select.value) },
+      ...encoderOptions(encoders, offer ? offer.id : undefined));
+    select.value = pref('encoder');
+    if (select.selectedIndex < 0) select.value = '';
+    rows.push(el('p', { textContent: text, role: 'status' }));
+    if (install) rows.push(card(el('pre', { textContent: install })),
+      el('div', { className: 'row' }, button('setup.copy', () => navigator.clipboard.writeText(install))));
+    if (encoders.length) rows.push(card(field(t('host.encoder'), select)));
+    if (optional.length) rows.push(el('h2', { textContent: t('setup.optional') }), card(...optional.map(o => {
+      const own = encoders.find(e => e.id === o.id), name = o === offer ? t('host.encoderBest', { name: o.name }) : o.name;
+      const about = own ? own.error || t('setup.added') : o.there ? '' : t('setup.needs', { packages: o.needs });
+      return el('div', { className: 'field' }, el('span', { className: 'text' }, name, about && el('small', { className: 'muted', textContent: about })),
+        !own && Object.assign(button(o.id === adding ? 'setup.testing' : 'setup.add', () => add(o.id), o === offer ? 'primary' : ''), { disabled: !o.there || !!adding }));
+    })), el('small', { className: 'muted', textContent: t('setup.fees') }));
+    if (problem) rows.push(el('p', { textContent: problem, role: 'alert' }));
+    rows.push(el('p', {}, Object.assign(link(t('setup.sources'), '/pages#help'), { target: '_blank' })));
+  }
+  encoderBox.replaceChildren(...rows);
+}
+
 const PAGES = {
   about() {
     const copy = button('about.copy', async () => {
@@ -232,6 +302,15 @@ const PAGES = {
       localStorage.setItem('setup', 'done');
       leave();
     };
+    if (role === 'host') askSender();
+    // The first time, the encoder is a second screen.
+    const next = async () => {
+      await sender.ready;
+      if (!sender.computer) return finish();
+      page.replaceChildren(el('h1', { textContent: t('setup.encoder') }), el('p', { className: 'lead muted', textContent: t('setup.encoderLead') }),
+        encoderBox, button('setup.done', finish, 'primary go'));
+      scrollTo(0, 0);
+    };
     const first = !pref('setup'), kind = native && !state().camera ? 'appTyped' : role;
     const [lead, ...steps] = t('setup.' + kind).split('\n');
     const name = el('input', { maxLength: 40, value: pref('name') || deviceName(), oninput: () => localStorage.setItem('name', name.value) });
@@ -242,7 +321,7 @@ const PAGES = {
       el('ol', { className: 'steps segments' }, ...steps.map(step => el('li', { textContent: step }))),
       card(languageField(), themeField(), ...(role === 'guest' ? [field(t('guest.name'), name)] : [])),
       native && el('small', { className: 'muted', textContent: t(`setup.${kind}Note`) }),
-      first && button('setup.done', finish, 'primary go'),
+      first ? button(role === 'host' ? 'setup.next' : 'setup.done', next, 'primary go') : encoderBox,
     ];
   },
   settings() {

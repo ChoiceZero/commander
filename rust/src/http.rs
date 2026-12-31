@@ -254,10 +254,16 @@ impl Connection {
             }
             "/poll" => {
                 let key = request.header("X-Key");
-                let mail = lock(&server.state).sessions.iter_mut().find(|session| session.key == key).map(|session| {
+                let mut state = lock(&server.state);
+                if state.replaced.values().any(|old| old == key) { // between two polls: it has to know, or it would come back
+                    drop(state);
+                    return self.reply(200, JSON, br#"{"state": "replaced"}"#);
+                }
+                let mail = state.sessions.iter_mut().find(|session| session.key == key).map(|session| {
                     session.seen = Instant::now();
                     session.mail.clone()
                 });
+                drop(state);
                 let Some(mail) = mail else { return self.reply(403, JSON, b"") };
                 let message = mail.take(Duration::from_secs(20)).unwrap_or(json!({}));
                 self.reply(200, JSON, message.to_string().as_bytes())
@@ -388,9 +394,9 @@ impl Connection {
             "/admin" if host => admin(&server, &data),
             "/join" => {
                 let through = request.header("Host").rsplit(':').next().and_then(|port| port.parse().ok());
-                Some(server.change(|state| server.join(state, &data, self.client, self.here, through)))
+                server.answer(|state| Some(server.join(state, &data, self.client, self.here, through)))
             }
-            "/guest" | "/answer" => server.change(|state| {
+            "/guest" | "/answer" => server.answer(|state| {
                 let Some(session) = state.sessions.iter_mut().find(|session| session.key == key) else { return Some((403, json!({}))) };
                 session.seen = Instant::now();
                 if request.path == "/answer" {
@@ -410,8 +416,8 @@ impl Connection {
                 Some((200, json!({})))
             }),
             "/offer" if host => offer(&server, &data),
-            "/control" if host => data["action"].as_str().zip(data["id"].as_str()).map(|(action, id)| {
-                (if server.change(|state| server.control(state, action, id)) { 200 } else { 409 }, json!({}))
+            "/control" if host => data["action"].as_str().zip(data["id"].as_str()).and_then(|(action, id)| {
+                server.answer(|state| Some((if server.control(state, action, id) { 200 } else { 409 }, json!({}))))
             }),
             _ => Some((403, json!({}))),
         })

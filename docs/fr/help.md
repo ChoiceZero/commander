@@ -48,7 +48,7 @@ Il faut une puce qui encode en VP8, VP9 ou AV1 :
 
 - **Intel :** processeurs à partir de la 7e génération, et Arc.
 - **AMD :** Radeon RX 7000 et plus récentes, et processeurs dotés de ces graphismes.
-- **NVIDIA et les autres :** non. Le processeur compresse, et tout le reste fonctionne de la même façon.
+- **NVIDIA et les autres :** pas par elles-mêmes, voir **Où trouver H.264, H.265 et NVENC**. Le processeur compresse, et tout le reste fonctionne de la même façon.
 
 Sous Ubuntu 26.04, installez ceci sur n’importe quel ordinateur. Seul Intel a besoin du dernier paquet :
 `sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
@@ -68,7 +68,7 @@ Sur les mêmes bureaux Linux, vous pouvez choisir ce qui compresse l’image sou
 }
 ```
 
-- `codec` : `VP8`, `VP9`, `AV1` ou `H264`.
+- `codec` : `VP8`, `VP9`, `AV1`, `H264` ou `H265`.
 - `encoder` : les éléments GStreamer, comme `gst-launch-1.0` les reçoit. Celui qui compresse a besoin de `name=encoder`. Réglez-le sur un débit constant et sans délai, avec aussi peu d’images complètes que possible.
 - `format` : le type d’image qu’il accepte. Sinon, `NV12`.
 - `bitrate` : le réglage que Commander adapte au réseau. Sinon, `bitrate`. `unit` indique en combien de bits par seconde il compte. Sinon, 1000.
@@ -77,21 +77,18 @@ Sur les mêmes bureaux Linux, vous pouvez choisir ce qui compresse l’image sou
 
 Revenez à l’app de l’hôte : elle essaie aussitôt les nouveaux fichiers et dit ce qui ne va pas si l’un d’eux échoue. Vous pouvez changer d’encodeur pendant le partage. Un appareil qui ne peut pas afficher le format reçoit du VP8. Un fichier du même nom qu’un de ceux de Commander, comme `intel-vp8.json`, le remplace.
 
-**NVIDIA :** son encodeur (NVENC) n’est pas fourni avec Commander, mais vous pouvez l’apporter. Il fonctionne avec NVIDIA seule et à côté d’une autre puce graphique. Il faut le pilote de NVIDIA avec sa bibliothèque d’encodage, sous Ubuntu `libnvidia-encode-` suivi du numéro de votre pilote, et les paquets ci-dessus. Enregistrez ceci sous `nvidia-h264.json` dans ce dossier, puis choisissez-le sous **Encodeur**, car Automatique ne le fait jamais :
-```
-{
- "name": "H.264 (NVIDIA)",
- "codec": "H264",
- "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
- "format": "NV12",
- "plain_format": "BGRx",
- "buffer": "vbv-buffer-size"
-}
-```
-
 **VP8 (Commander, experimental)**, dans la même liste, est un encodeur écrit pour Commander et pensé pour les bureaux : ce qui ne bouge pas ne coûte presque rien, et ce qui défile ou qu’on déplace reste net avec un faible débit. Il travaille sur le processeur : il n’a donc pas besoin d’une puce particulière, mais il l’occupe plus qu’une puce graphique. Pour les films et les jeux, la puce est le meilleur choix. Automatique ne le choisit jamais.
 
-Un fichier d’encodeur peut faire tout ce que peut GStreamer, y compris lire et écrire vos fichiers : n’utilisez que ceux de confiance. H.264 peut coûter des licences. Commander n’apporte aucun encodeur pour ce format : à vous de vérifier si vous pouvez utiliser le vôtre.
+Un fichier d’encodeur peut faire tout ce que peut GStreamer, y compris lire et écrire vos fichiers : n’utilisez que ceux de confiance. H.264 et H.265 peuvent coûter des licences. Commander n’apporte aucun encodeur pour ces formats : à vous de vérifier si vous pouvez utiliser le vôtre.
+
+## Où trouver H.264, H.265 et NVENC
+Commander n’en fournit aucun. La page **Configuration** a un bouton **Ajouter** pour chacun : il écrit un petit fichier dans le dossier ci-dessus et le choisit, car Automatique ne le fait jamais. Ce qu’il faut :
+
+- **NVENC (H.264 et H.265 sur NVIDIA, seule ou à côté d’une autre puce graphique) :** il fait partie du pilote de NVIDIA. Sous Ubuntu, c’est `libnvidia-encode-` suivi du numéro de votre pilote, sous Fedora `xorg-x11-drv-nvidia-cuda` de [RPM Fusion](https://rpmfusion.org/Howto/NVIDIA), sous Arch `nvidia-utils`. La [liste de NVIDIA](https://developer.nvidia.com/video-encode-decode-support-matrix) indique quelles cartes l’ont.
+- **H.264 et H.265 sur puces Intel et AMD :** sous Ubuntu `intel-media-va-driver-non-free` pour Intel et `mesa-va-drivers` pour AMD, sous Fedora `intel-media-driver` et `mesa-va-drivers-freeworld` de [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
+- **H.264 sur le processeur (x264) :** `gstreamer1.0-plugins-ugly` sous Ubuntu, `gst-plugins-ugly` sous Arch.
+
+Tous demandent aussi les paquets de la section **Compresser avec la puce graphique**. Redémarrez Commander après une installation. Peu de navigateurs affichent H.265, et les autres reçoivent VP8 si cet ordinateur a un encodeur VP8 qui fonctionne.
 
 ## Étendre au lieu de dupliquer
 Activez **Écran indépendant** à côté de l’appareil. L’ordinateur gagne un écran de la taille de cet appareil, qui apparaît quand il se connecte et disparaît quand il part. Désactivez pour dupliquer à nouveau. Sous KDE, cochez l’option de restauration quand le bureau pose la question, et il ne la pose qu’une fois. Si c’est le navigateur qui filme l’écran, il demande à chaque fois quel écran montrer : cliquez sur **Démarrer son écran**.

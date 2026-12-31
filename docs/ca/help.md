@@ -48,7 +48,7 @@ Cal un xip que codifiqui VP8, VP9 o AV1:
 
 - **Intel:** processadors des de la 7a generació, i Arc.
 - **AMD:** Radeon RX 7000 i posteriors, i processadors amb aquests gràfics.
-- **NVIDIA i els altres:** no. Comprimeix el processador, i tota la resta funciona igual.
+- **NVIDIA i els altres:** no per si sols, mira **On aconseguir H.264, H.265 i NVENC**. Comprimeix el processador, i tota la resta funciona igual.
 
 A Ubuntu 26.04, instal·la això en qualsevol ordinador. Només Intel necessita l’últim paquet:
 `sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
@@ -68,7 +68,7 @@ Als mateixos escriptoris Linux pots triar què comprimeix la imatge a **Pantalla
 }
 ```
 
-- `codec`: `VP8`, `VP9`, `AV1` o `H264`.
+- `codec`: `VP8`, `VP9`, `AV1`, `H264` o `H265`.
 - `encoder`: els elements de GStreamer, tal com els rep `gst-launch-1.0`. El que comprimeix necessita `name=encoder`. Posa’l amb taxa constant i sense retard, amb tan poques imatges completes com es pugui.
 - `format`: el tipus d’imatge que accepta. Si falta, `NV12`.
 - `bitrate`: l’ajust que Commander canvia segons la xarxa. Si falta, `bitrate`. `unit` diu en quants bits per segon compta. Si falta, 1000.
@@ -77,21 +77,18 @@ Als mateixos escriptoris Linux pots triar què comprimeix la imatge a **Pantalla
 
 Torna a l’app de l’amfitrió: prova de seguida els fitxers nous i diu què falla si un no funciona. Pots canviar de codificador mentre comparteixes. Un dispositiu que no pot mostrar el format rep VP8. Un fitxer amb el mateix nom que un de Commander, com ara `intel-vp8.json`, el substitueix.
 
-**NVIDIA:** el seu codificador (NVENC) no ve amb Commander, però el pots aportar. Funciona amb NVIDIA sola i al costat d’un altre xip gràfic. Calen el controlador propi de NVIDIA amb la seva biblioteca de codificació, a Ubuntu `libnvidia-encode-` i el número del teu controlador, i els paquets de dalt. Desa això com a `nvidia-h264.json` en aquella carpeta i tria’l a **Codificador**, perquè Automàtic no ho fa mai:
-```
-{
- "name": "H.264 (NVIDIA)",
- "codec": "H264",
- "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
- "format": "NV12",
- "plain_format": "BGRx",
- "buffer": "vbv-buffer-size"
-}
-```
-
 **VP8 (Commander, experimental)**, a la mateixa llista, és un codificador escrit per a Commander i pensat per a escriptoris: el que està quiet gairebé no costa res, i el que es desplaça o s’arrossega continua nítid amb una taxa baixa. Treballa al processador, així que no necessita cap xip especial, però l’usa més que un xip gràfic. Per a pel·lícules i jocs, el xip és millor opció. Automàtic no el tria mai.
 
-Un fitxer de codificador pot fer tot el que pot GStreamer, també llegir i escriure els teus fitxers, així que fes servir només els de confiança. H.264 pot costar llicències. Commander no porta cap codificador per a aquest format: et toca a tu comprovar si pots usar el teu.
+Un fitxer de codificador pot fer tot el que pot GStreamer, també llegir i escriure els teus fitxers, així que fes servir només els de confiança. H.264 i H.265 poden costar llicències. Commander no porta cap codificador per a aquests formats: et toca a tu comprovar si pots usar el teu.
+
+## On aconseguir H.264, H.265 i NVENC
+Commander no en porta cap. La pàgina **Configuració inicial** té un botó **Afegeix** per a cadascun: escriu un petit fitxer a la carpeta de dalt i el tria, perquè Automàtic no ho fa mai. El que cal:
+
+- **NVENC (H.264 i H.265 amb NVIDIA, sola o al costat d’un altre xip gràfic):** és part del controlador propi de NVIDIA. A Ubuntu és `libnvidia-encode-` i el número del teu controlador, a Fedora `xorg-x11-drv-nvidia-cuda` de [RPM Fusion](https://rpmfusion.org/Howto/NVIDIA), a Arch `nvidia-utils`. La [llista de NVIDIA](https://developer.nvidia.com/video-encode-decode-support-matrix) diu quines targetes el tenen.
+- **H.264 i H.265 amb gràfics Intel i AMD:** a Ubuntu `intel-media-va-driver-non-free` per a Intel i `mesa-va-drivers` per a AMD, a Fedora `intel-media-driver` i `mesa-va-drivers-freeworld` de [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
+- **H.264 al processador (x264):** `gstreamer1.0-plugins-ugly` a Ubuntu, `gst-plugins-ugly` a Arch.
+
+Tots necessiten també els paquets de la secció sobre comprimir al xip gràfic. Torna a obrir Commander després d’instal·lar alguna cosa. Pocs navegadors mostren H.265, i els que no poden reben VP8 si aquest equip té un codificador de VP8 que funcioni.
 
 ## Ampliar en lloc de duplicar
 Activa **Monitor propi** al costat del dispositiu. L’ordinador guanya un monitor de la mida d’aquell dispositiu, que apareix quan es connecta i desapareix quan se’n va. Desactiva-ho per tornar a duplicar. A KDE, marca l’opció de restaurar quan l’escriptori ho pregunti i només ho farà una vegada. Si és el navegador qui captura la pantalla, pregunta cada vegada quin monitor cal mostrar: prem **Inicia el seu monitor**.

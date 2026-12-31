@@ -1,0 +1,7 @@
+{
+ "name": "H.264 (x264)",
+ "codec": "H264",
+ "encoder": "x264enc name=encoder tune=zerolatency speed-preset=ultrafast key-int-max=1024 vbv-buf-capacity=125",
+ "format": "I420",
+ "needs": "gstreamer1.0-plugins-ugly"
+}

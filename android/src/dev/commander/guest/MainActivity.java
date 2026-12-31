@@ -18,7 +18,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.net.http.SslCertificate;
 import android.net.http.SslError;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -46,25 +45,11 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.json.JSONObject;
-
-import java.io.IOException;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
-import java.net.InterfaceAddress;
-import java.net.NetworkInterface;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Collections;
 import java.util.Map;
-import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Finds a host or asks for its address, then shows the host's guest page full screen. */
 public class MainActivity extends Activity {
-    private static final int DISCOVERY_PORT = 47811;
     // The colours of the Material 3 Expressive app (android-modern), dark or light
     private int bg, low, high, highest, fg, muted, outline, primary, tonal, onTonal, found, error;
     private String unstarted;  // the host whose background service still has to start
@@ -173,7 +158,8 @@ public class MainActivity extends Activity {
                     () -> requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1), null, false);
         }
         try {
-            startForegroundService(new Intent(this, ConnectionService.class).putExtra("host", host));
+            startForegroundService(new Intent(this, ConnectionService.class)
+                    .putExtra("title", "Commander").putExtra("text", getString(R.string.staying, host)));
             unstarted = null;
         } catch (IllegalStateException asleep) {
             unstarted = host;  // Android 12+ refuses while the screen is off, as when a cable opened the app: onResume retries
@@ -506,48 +492,14 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    /** Broadcasts on every network, including USB tethering, and lists whoever answers. */
+    /** Lists the computers that run Commander. */
     private void discover(ProgressBar searching, TextView state, LinearLayout hosts) {
         hosts.removeAllViews();
         searching.setVisibility(View.VISIBLE);
         state.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null);
         state.setText(R.string.searching);
         new Thread(() -> {
-            Set<String> found = new LinkedHashSet<>();
-            try (DatagramSocket socket = new DatagramSocket()) {
-                socket.setBroadcast(true);
-                socket.setSoTimeout(500);
-                byte[] question = "commander?".getBytes(StandardCharsets.US_ASCII);
-                Set<InetAddress> targets = new LinkedHashSet<>();
-                targets.add(InetAddress.getByName("255.255.255.255"));
-                for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                    for (InterfaceAddress address : network.getInterfaceAddresses()) {
-                        if (address.getBroadcast() != null) targets.add(address.getBroadcast());
-                    }
-                }
-                for (InetAddress target : targets) {
-                    try {
-                        socket.send(new DatagramPacket(question, question.length, target, DISCOVERY_PORT));
-                    } catch (IOException unreachable) {
-                        // try the other networks
-                    }
-                }
-                long end = System.currentTimeMillis() + 1500;
-                while (System.currentTimeMillis() < end) {
-                    DatagramPacket reply = new DatagramPacket(new byte[512], 512);
-                    try {
-                        socket.receive(reply);
-                        JSONObject host = new JSONObject(
-                                new String(reply.getData(), 0, reply.getLength(), StandardCharsets.UTF_8));
-                        found.add(host.getString("name") + "\n" + reply.getAddress().getHostAddress()
-                                + ":" + host.getInt("port"));
-                    } catch (Exception ignored) {
-                        // timeout, or not a Commander host
-                    }
-                }
-            } catch (IOException noNetwork) {
-                // the list stays empty
-            }
+            Set<String> found = Discovery.search();
             runOnUiThread(() -> {
                 if (!state.isAttachedToWindow()) return;
                 searching.setVisibility(View.GONE);
@@ -594,7 +546,7 @@ public class MainActivity extends Activity {
             /** The host signs its own certificate, so trust it on first use and remember it. */
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                String fingerprint = fingerprint(error.getCertificate());
+                String fingerprint = Address.fingerprint(error.getCertificate());
                 String known = target.trusted(preferences());
                 if (!host.equalsIgnoreCase(Uri.parse(error.getUrl()).getHost()) || fingerprint == null) {
                     handler.cancel();
@@ -652,20 +604,6 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&theme=" + (dark ? "dark" : "light")
                 + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL));
-    }
-
-    private static String fingerprint(SslCertificate certificate) {
-        byte[] der = SslCertificate.saveState(certificate).getByteArray("x509-certificate");
-        if (der == null) return null;
-        try {
-            StringBuilder text = new StringBuilder();
-            for (byte b : MessageDigest.getInstance("SHA-256").digest(der)) {
-                text.append(text.length() == 0 ? "" : ":").append(String.format("%02X", b));
-            }
-            return text.toString();
-        } catch (NoSuchAlgorithmException impossible) {
-            return null;
-        }
     }
 
     /** Back closes the connection and returns to the address screen. */

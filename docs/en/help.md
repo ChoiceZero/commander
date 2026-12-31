@@ -48,7 +48,7 @@ It needs a chip that encodes VP8, VP9 or AV1:
 
 - **Intel:** processors from the 7th generation on, and Arc.
 - **AMD:** Radeon RX 7000 and newer, and processors with such graphics.
-- **NVIDIA and all others:** no. The processor compresses, and everything else works the same.
+- **NVIDIA and all others:** not by itself, see **Where to get H.264, H.265 and NVENC**. The processor compresses, and everything else works the same.
 
 On Ubuntu 26.04, install this on any computer. Only Intel needs the last package:
 `sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad gir1.2-gst-plugins-bad-1.0 intel-media-va-driver-non-free`
@@ -68,7 +68,7 @@ On the same Linux desktops, you can choose what compresses the picture under **S
 }
 ```
 
-- `codec`: `VP8`, `VP9`, `AV1` or `H264`.
+- `codec`: `VP8`, `VP9`, `AV1`, `H264` or `H265`.
 - `encoder`: the GStreamer elements, as `gst-launch-1.0` takes them. The one that compresses needs `name=encoder`. A list of several means: the first that works. Set it to a constant bitrate and no delay, with as few whole pictures as possible.
 - `format`: the kind of picture it takes. Without it, `NV12`.
 - `bitrate`: the setting that Commander changes to suit the network. Without it, `bitrate`. `unit` is how many bits per second it counts in. Without it, 1000.
@@ -77,21 +77,18 @@ On the same Linux desktops, you can choose what compresses the picture under **S
 
 Come back to the host app: it tries new files at once, and says what is wrong if one does not work. You can swap encoders while sharing. A device that cannot show the format gets VP8 instead. A file with the same name as one of Commander’s own, such as `intel-vp8.json`, replaces it.
 
-**NVIDIA:** its encoder (NVENC) does not come with Commander, but you can bring it. It works with NVIDIA alone and beside another graphics chip. You need NVIDIA’s own driver with its encode library, on Ubuntu `libnvidia-encode-` and the number of your driver, and the packages above. Save this as `nvidia-h264.json` in that folder, then choose it under **Encoder**, as Automatic never does:
-```
-{
- "name": "H.264 (NVIDIA)",
- "codec": "H264",
- "encoder": "nvh264enc name=encoder preset=p4 tune=ultra-low-latency zerolatency=true rc-mode=cbr gop-size=-1 repeat-sequence-header=true",
- "format": "NV12",
- "plain_format": "BGRx",
- "buffer": "vbv-buffer-size"
-}
-```
-
 **VP8 (Commander, experimental)** in the same list is an encoder written for Commander, for desktops: what stands still costs next to nothing, and what scrolls or is dragged stays sharp at a low bitrate. It works on the processor, so it needs no special chip, but it uses more of the processor than a graphics chip does. For film and games, the chip is the better choice. Automatic never picks it.
 
-An encoder file can do anything that GStreamer can, including reading and writing your files, so only use files that you trust. H.264 can cost license fees. Commander brings no encoder for it: whether you may use yours is up to you to check.
+An encoder file can do anything that GStreamer can, including reading and writing your files, so only use files that you trust. H.264 and H.265 can cost license fees. Commander brings no encoder for them: whether you may use yours is up to you to check.
+
+## Where to get H.264, H.265 and NVENC
+Commander brings none of these. The **Setup** page has an **Add** button for each: it writes a small file in the folder above and chooses it, as Automatic never does. What you need for them:
+
+- **NVENC (H.264 and H.265 on NVIDIA, alone or beside another graphics chip):** it is part of NVIDIA’s own driver. On Ubuntu that is `libnvidia-encode-` and the number of your driver, on Fedora `xorg-x11-drv-nvidia-cuda` from [RPM Fusion](https://rpmfusion.org/Howto/NVIDIA), on Arch `nvidia-utils`. [NVIDIA’s list](https://developer.nvidia.com/video-encode-decode-support-matrix) says which cards have it.
+- **H.264 and H.265 on Intel and AMD graphics:** on Ubuntu `intel-media-va-driver-non-free` for Intel and `mesa-va-drivers` for AMD, on Fedora `intel-media-driver` and `mesa-va-drivers-freeworld` from [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
+- **H.264 on the processor (x264):** `gstreamer1.0-plugins-ugly` on Ubuntu, `gst-plugins-ugly` on Arch.
+
+All of them also need the packages listed under **Compress on the graphics chip**. Start Commander again after you installed something. Few browsers show H.265, and those that do not get VP8 if this computer has a working encoder for it.
 
 ## Extend instead of mirror
 Turn on **Its own monitor** beside the device. The computer gains a monitor of that device's size, which comes when it connects and goes when it leaves. Turn it off to mirror again. On KDE, tick **Allow restoring** when the desktop asks, and it asks only once. If the browser films the screen, it asks each time which monitor to show: click **Start its monitor**.

@@ -642,7 +642,12 @@ async function handle(message) {
   else if (message.state === 'pending') show('pending', t('guest.pending'));
   else if (message.state === 'rejected') unpaired(t('guest.rejected'));
   else if (message.state === 'forgotten') unpaired(t('guest.forgotten'));
-  else if (message.sdp && state === 'connected') await answer(message);
+  else if (message.state === 'replaced') {  // coming back by itself would throw the other window out, and so on
+    attempt++;
+    key = null;
+    show('disconnected', t('guest.replaced'));
+    $('unpair').hidden = true;  // that takes a connection
+  } else if (message.sdp && state === 'connected') await answer(message);
 }
 
 // Join the host, then handle what it sends for as long as this attempt is current.
@@ -667,7 +672,8 @@ async function join(credentials) {
     if (response.status === 429) return say(t('guest.tooMany'));
     ({ key } = await response.json());
     while (mine === attempt) {
-      const poll = await fetch('/poll', { headers: { 'X-Key': key } });
+      // no-store: otherwise Chrome lets only one window ask at a time
+      const poll = await fetch('/poll', { headers: { 'X-Key': key }, cache: 'no-store' });
       if (!poll.ok) throw new Error('session ended');
       const message = await poll.json();
       if (mine === attempt) await handle(message);
@@ -709,7 +715,7 @@ $('form').onsubmit = event => {
   fullscreen();
   join({ pin: $('pin').value, name: $('name').value });
 };
-$('join').onclick = () => { fullscreen(); action('connect'); };
+$('join').onclick = () => { fullscreen(); key ? action('connect') : join({ token }); };
 $('cancel').onclick = $('leave').onclick = async () => {
   if (state === 'pending') {
     await action('disconnect');

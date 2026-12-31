@@ -245,7 +245,9 @@ function sendView(id) {
 
 function status() {
   const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
-  say(!running ? t('tk.stopped') : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
+  // without a connection, or with one that every encoder failed for
+  const left = devices.filter(d => d.state === 'connected' && source(d.id) && (!peers.has(d.id) || refused.get(d.id)?.has(peers.get(d.id).pc.encoder?.id)));
+  say(!running ? t('tk.stopped') : left.length ? t('host.noneWorks', { name: left.map(d => d.name).join(', ') }) : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
   $('status').dataset.state = stream || own.size ? 'connected' : '';
   $('stop').hidden = !stream && !own.size;
 }
@@ -338,10 +340,10 @@ const withMaximum = sdp => sdp.split(/^(?=m=)/m).map(part => {
 // ChipMedia and ChipPeer have those parts of MediaStream and RTCPeerConnection that this page uses.
 const chip = { socket: null, encoders: [], media: new Map(), peers: new Map(), last: 0 };
 const refused = new Map();  // devices -> the encoders that do not work for them -> why
-// The chosen encoder. None: the browser does it. By itself a graphics chip, with the format that most devices show best.
+// The chosen encoder. None: the browser does it.
 function encoder() {
-  const able = chip.encoders.filter(e => !e.error), choice = $('encoder').value;
-  return choice ? able.find(e => e.id === choice) : ['VP8', 'VP9', 'AV1'].map(codec => able.find(e => e.chip && e.codec === codec)).find(Boolean);
+  const choice = $('encoder').value;
+  return choice ? chip.encoders.find(e => !e.error && e.id === choice) : automatic(chip.encoders);
 }
 // The chosen one, or else any for VP8, as every device shows that. An experimental one only if chosen. None: all of them failed for this device.
 const encoderFor = id => [encoder(), ...chip.encoders.filter(e => !e.error && !e.experimental && e.codec === 'VP8')]
@@ -358,12 +360,9 @@ function startChip() {
       if (message.encoders) {
         const news = JSON.stringify(message.encoders) !== JSON.stringify(chip.encoders);
         chip.encoders = message.encoders;
-        if (news) {  // otherwise leave the list as it is, as it may be open
-          refused.clear();
-          listEncoders();
-        }
+        if (news) swapEncoder();  // otherwise leave the list as it is, as it may be open
         done();
-      } else (chip.media.get(message.media) || chip.peers.get(message.peer))?.receive(message);
+      } else if (!message.computer) (chip.media.get(message.media) || chip.peers.get(message.peer))?.receive(message);
     };
     socket.onclose = () => {
       chip.socket = null;
@@ -472,7 +471,9 @@ function slim(track) {
 const slots = new Set();  // fingers on this computer's touchscreen, from all devices together
 
 async function offer({ id, epoch }) {
-  const pc = source(id).native ? new ChipPeer(source(id), encoderFor(id) || encoder()) : new RTCPeerConnection();
+  const { native } = source(id), chosen = native && (encoderFor(id) || encoder() || automatic(chip.encoders));
+  if (native && !chosen) return;  // sender.py films, so the browser cannot step in. status() says it.
+  const pc = native ? new ChipPeer(source(id), chosen) : new RTCPeerConnection();
   const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
   const release = () => {
     for (const e of held.values()) {
@@ -488,7 +489,7 @@ async function offer({ id, epoch }) {
     if (peers.get(id) !== peer) return;
     refused.set(id, (refused.get(id) || new Map()).set(pc.encoder.id, error));
     listEncoders();
-    if (!encoderFor(id)) return;
+    if (!encoderFor(id)) return status();
     drop(id);
     reconcile();
   };
@@ -957,8 +958,7 @@ $('fps').onchange = () => {
 
 $('encoders').hidden = !config.sender;
 function listEncoders() {
-  const options = [new Option(t('host.encoderAuto'), ''), new Option(t('host.encoderBrowser'), 'browser'),
-    ...chip.encoders.map(e => Object.assign(new Option(e.name, e.id), { disabled: !!e.error }))];
+  const options = encoderOptions(chip.encoders);
   $('encoder').replaceChildren(...options);
   $('encoder').value = options.some(o => o.value === pref('encoder')) ? pref('encoder') : '';
   const problems = [...refused].map(([id, errors]) =>
@@ -967,13 +967,17 @@ function listEncoders() {
   const works = $('encoder').value === 'browser' || encoder();
   $('encoderstate').textContent = [t(works ? 'host.encoderHint' : 'host.noEncoder'), ...problems].join('\n');
 }
-$('encoder').onchange = () => {
-  localStorage.setItem('encoder', $('encoder').value);
+function swapEncoder() {
   refused.clear();
   listEncoders();
   if (encoder()) for (const [id, { pc }] of peers) if (pc.native && pc.encoder.id !== encoder().id) drop(id);
   reconcile();
+}
+$('encoder').onchange = () => {
+  localStorage.setItem('encoder', $('encoder').value);
+  swapEncoder();
 };
+addEventListener('storage', event => { if (event.key === 'encoder') swapEncoder(); });  // chosen on the setup page
 if (config.sender) {
   startChip().then(listEncoders);
   addEventListener('focus', () => order({ do: 'list' }));  // the user may have added one meanwhile
