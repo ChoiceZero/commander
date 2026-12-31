@@ -33,7 +33,8 @@ While the on-screen keyboard is open, a bar at the top has Esc, Tab, Ctrl, Alt, 
 - Check **Allow mouse and touch** and **Allow typing** for the device in the host app.
 - Typing needs **Encrypted** (`--encrypt`).
 - On Linux, click **Allow remote control** in the host app and enter the administrator password. Once is enough. From then on any program you run can fake input. To undo it, delete `/etc/udev/rules.d/60-commander-uinput.rules` and restart.
-- On Wayland with several monitors, set which monitor the touch screen covers in the system's display settings, or choose **mouse**.
+- With several monitors on KDE, touch goes to the one you share. If two have the same size, choose it under **Touch lands on**, after **List screens**.
+- On other Wayland desktops with several monitors, set which monitor the touch screen covers in the system's display settings, or choose **mouse**.
 
 ## Picture is slow or blurry
 - Use a USB cable or 5 GHz Wi-Fi close to the router.
@@ -91,7 +92,7 @@ Commander brings none of these. The **Setup** page has an **Add** button for eac
 All of them also need the packages listed under **Compress on the graphics chip**. Start Commander again after you installed something. Few browsers show H.265, and those that do not get VP8 if this computer has a working encoder for it.
 
 ## Extend instead of mirror
-Turn on **Its own monitor** beside the device. The computer gains a monitor of that device's size, which comes when it connects and goes when it leaves. Turn it off to mirror again. On KDE, tick **Allow restoring** when the desktop asks, and it asks only once. If the browser films the screen, it asks each time which monitor to show: click **Start its monitor**.
+Turn on **Its own monitor** beside the device. The computer gains a monitor of that device's size, which comes when it connects and goes when it leaves. Turn it off to mirror again. On KDE, tick **Allow restoring** when the desktop asks, and it asks only once. If the browser films the screen, it asks each time which monitor to show: click **Start its monitor**. That monitor waits five minutes for a device that left.
 
 To add a monitor yourself instead: click **Add virtual monitor** in the host app, then share that monitor.
 - **KDE:** install `krfb` first.

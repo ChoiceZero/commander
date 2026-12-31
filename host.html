@@ -252,15 +252,22 @@ function status() {
   $('stop').hidden = !stream && !own.size;
 }
 
+// The monitor that this device's touch and mouse belong on: where it is among all of them, and on KDE its name.
+function landing(id) {
+  const monitor = own.has(id) && mine.get(id), shown = source(id)?.place;
+  const choice = settings(id).screen !== '' ? settings(id).screen : $('screen').value;
+  const chosen = !monitor && choice !== '' && details?.screens[choice];
+  if (chosen) return { at: chosen, all: details.screens, name: places.find(p => p.left === chosen.left && p.top === chosen.top)?.name };
+  if (shown && shown.name !== monitor?.name) return { at: shown, all: places, name: shown.name };
+  if (monitor?.screen) return { at: monitor.screen, all: details.screens, name: monitor.name };
+  return { at: places.find(p => p.name === monitor?.name), all: places, name: monitor?.name };
+}
 // Map a point on the shared picture to a point on the whole desktop (both 0..1).
 // shortcut: assumes monitors use the same scaling, convert per-monitor DPI if touch lands off-target
 function toDesktop({ screen, ...e }, id) {  // not the guest but this page says which screen
-  const monitor = own.has(id) && mine.get(id);
-  if (monitor?.touch && /^(touch|slide|pen|stroke|penaway)$/.test(e.t)) return { ...e, screen: monitor.name };
-  const choice = settings(id).screen !== '' ? settings(id).screen : $('screen').value;
-  const picked = monitor ? monitor.screen : choice !== '' && details?.screens[choice];
+  const { at: picked, all, name } = landing(id);
+  if (touching.get(name) && /^(touch|slide|pen|stroke|penaway)$/.test(e.t)) return { ...e, screen: name };
   if (!picked || e.x === undefined) return e;
-  const all = details.screens;
   const left = Math.min(...all.map(s => s.left)), top = Math.min(...all.map(s => s.top));
   const width = Math.max(...all.map(s => s.left + s.width)) - left;
   const height = Math.max(...all.map(s => s.top + s.height)) - top;
@@ -362,15 +369,58 @@ function startChip() {
         chip.encoders = message.encoders;
         if (news) swapEncoder();  // otherwise leave the list as it is, as it may be open
         done();
-      } else if (!message.computer) (chip.media.get(message.media) || chip.peers.get(message.peer))?.receive(message);
+      } else if (message.places) chip.located?.(message.places);
+      else if (!message.computer) (chip.media.get(message.media) || chip.peers.get(message.peer))?.receive(message);
     };
     socket.onclose = () => {
       chip.socket = null;
       done();
+      chip.located?.([]);
       for (const user of [...chip.peers.values(), ...chip.media.values()]) user.receive({ state: 'failed', ended: 'closed' });
     };
   });
 }
+
+// KDE's monitors, see portal.py. Elsewhere none.
+let places = [];
+async function locate() {
+  if (!/^(kde|krfb)$/.test(config.virtual) || chip.socket?.readyState !== WebSocket.OPEN) return places = [];
+  chip.asked ||= new Promise(done => { chip.located = done; order({ do: 'places' }); });
+  places = await chip.asked;
+  chip.asked = null;
+  return places;
+}
+const pictureSize = media => media.native ? media.getVideoTracks()[0].getSettings() : new Promise(done => {
+  const video = Object.assign(document.createElement('video'), { muted: true, srcObject: media });
+  video.onloadedmetadata = () => done({ width: video.videoWidth, height: video.videoHeight });
+  setTimeout(() => done({}), 1000);
+});
+// Nobody says which monitor the user picked. It is the one that the desktop's dialog has just made, or else the only one of that size.
+// shortcut: of two with the same size it is unknown, and "Touch lands on" has to tell. The browser would have to name it.
+async function findPlace(media, before) {
+  const now = await locate();
+  if (now.length < 2) return;
+  let found = now.filter(p => !before.some(old => old.name === p.name));
+  if (!found.length) {
+    const { width, height } = await pictureSize(media);
+    found = now.filter(({ picture: [w, h] }) => w === width && h === height);
+  }
+  if (found.length === 1) media.place = found[0];
+  turnTouch();
+}
+
+// KDE keeps a touchscreen on one monitor, the main one unless told otherwise. So each monitor that is shown gets its own.
+const touching = new Map();  // the name of a monitor -> whether that worked
+let turning = Promise.resolve();
+const turnTouch = () => turning = turning.then(async () => {
+  const wanted = new Set(devices.map(d => landing(d.id).name).filter(Boolean));
+  const turn = (screen, on) => post('/admin', { action: 'touchscreen', screen, on });
+  for (const name of [...touching.keys()].filter(name => !wanted.has(name))) {
+    touching.delete(name);
+    await turn(name, false);
+  }
+  for (const name of wanted) if (!touching.has(name)) touching.set(name, (await turn(name, true)).ok);
+}).catch(console.error);
 
 class ChipMedia {
   // `monitor`: make this one, see portal.py. `held`: only that, as the browser films it.
@@ -522,6 +572,7 @@ async function offer({ id, epoch }) {
       const name = 'f' + e.i, finger = held.get(name);
       e.i = finger ? finger.i : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].find(i => !slots.has(i));
       if (e.i === undefined || (!finger && !e.down)) return;  // an eleventh finger, or one already lifted
+      if (finger) e.screen = finger.screen;  // it stays on the touchscreen where it came down
       if (e.t === 'slide') Object.assign(finger, { x: e.x, y: e.y });
       else if (e.down) { held.set(name, e); slots.add(e.i); }
       else { held.delete(name); slots.delete(e.i); }
@@ -567,12 +618,6 @@ function findScreens() {
       // shortcut: two without a name that are made in the same second can be mixed up. The server would have to tell.
       || details?.screens.find(s => monitor.before && !monitor.before.has(s) && ![...mine.values()].some(m => m.screen === s));
 }
-const touchscreen = async monitor => {  // without it, touch goes to the monitor that KDE picks
-  const turn = on => post('/admin', { action: 'touchscreen', screen: monitor.name, on });
-  monitor.touch = !!monitor.name && (await turn(true)).ok;
-  // It left meanwhile, and did not come back: then the new one has replaced this.
-  if (monitor.touch && ![...mine.values()].some(m => m.name === monitor.name)) turn(false);
-};
 // Not made by sender.py, so the server keeps it, even if this page is loaded again and forgets it.
 const kept = () => canExtend() && (!/^(kde|krfb)$/.test(config.virtual) || !chip.socket);
 const removeKept = id => post('/admin', { action: 'unmonitor', for: id });
@@ -624,7 +669,7 @@ async function extend(id) {
       if (!monitor) return;
       mine.set(id, monitor);
       findScreens();
-      touchscreen(monitor);
+      locate();
     }
     if (!present.has(id) || !settings(id).extend || when !== stops) return retract(id);  // it left meanwhile
     let { media } = mine.get(id);
@@ -648,6 +693,8 @@ async function extend(id) {
 }
 
 function retract(id) {
+  clearTimeout(away.get(id));
+  away.delete(id);
   const monitor = mine.get(id);
   if (!monitor) {
     if (kept() && !making.has(id)) removeKept(id);
@@ -655,9 +702,16 @@ function retract(id) {
   }
   mine.delete(id);
   if (own.has(id)) unshare(id);
-  if (monitor.touch) post('/admin', { action: 'touchscreen', screen: monitor.name, on: false });
   monitor.remove();
   render();
+}
+
+// The browser needs a click to film a monitor again. So one that it films waits a while for its device to come back.
+const AWAY = 5 * 60e3;
+const away = new Map();  // device id -> what takes its monitor away then
+function left(id) {
+  if (!own.has(id) || own.get(id).native || !mine.has(id) || !devices.some(d => d.id === id)) return retract(id);
+  if (!away.has(id)) away.set(id, setTimeout(retract, AWAY, id));
 }
 
 function follow() {
@@ -665,7 +719,11 @@ function follow() {
   // At first any of them may have left while this page was loaded again.
   const gone = present || devices.map(d => d.id);
   present = new Set(devices.filter(d => d.state === 'connected').map(d => d.id));
-  for (const id of new Set([...gone, ...mine.keys()])) if (!present.has(id)) retract(id);
+  for (const id of new Set([...gone, ...mine.keys()])) if (!present.has(id)) left(id);
+  for (const id of present) {
+    clearTimeout(away.get(id));
+    away.delete(id);
+  }
   for (const { id, screen } of devices) {
     if (!present.has(id) || before.has(id)) continue;
     if (screen) joined(id, screen);  // it may have another one than the last time
@@ -686,6 +744,7 @@ function reconcile() {
       peer.pc.setRemoteDescription({ type: 'answer', sdp: peer.pc.native ? device.answer.sdp : withMaximum(device.answer.sdp) }).catch(console.error);
     }
   }
+  turnTouch();
   status();
 }
 
@@ -864,10 +923,15 @@ async function soundTrack() {
 
 async function capture() {
   const sound = $('sound').checked;
-  let media;
+  let media, before;
   try {
     if (config.sender) await startChip();
-    if (encoder()) return await new ChipMedia(sound).started;
+    before = await locate();
+    if (encoder()) {
+      media = await new ChipMedia(sound).started;
+      findPlace(media, before);
+      return media;
+    }
     // A capture can slow down later, but never go faster than it started.
     media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 240 }, audio: sound && !config.linux });
   } catch (error) {
@@ -875,6 +939,7 @@ async function capture() {
     return null;
   }
   media.getVideoTracks()[0].contentHint = 'detail';
+  findPlace(media, before);  // sharing does not wait for it
   pace(media, 60);
   if (sound && config.linux) {
     const track = await soundTrack().catch(console.error);
@@ -947,7 +1012,9 @@ function showScreens() {
     new Option(`${s.label || t('dev.screenN', { n: i + 1 })} (${s.width}×${s.height} @ ${s.left},${s.top})`, i)));
   $('screen').value = choice < details.screens.length ? choice : '';
   render();
+  locate().then(turnTouch);
 };
+$('screen').onchange = turnTouch;
 
 screenRate(rate => { refresh = rate; for (const id of peers.keys()) retune(id); });
 $('fps').value = pref('fps');
@@ -1023,7 +1090,8 @@ for (const button of document.querySelectorAll('[data-admin]'))
     if (!await admin({ action: button.dataset.admin }) || button.dataset.admin !== 'input') return;
     $('allow').hidden = true;
     $('input').textContent = t('input.on');
-    mine.forEach(touchscreen);
+    touching.clear();
+    turnTouch();
   };
 
 watch();

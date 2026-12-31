@@ -72,6 +72,7 @@
   <button id="cancel" type="button" data-i18n="disconnect" hidden></button>
   <button id="unpair" type="button" class="ghost danger" data-i18n="guest.unpair" hidden></button>
   <div id="status" role="status"></div>
+  <button id="back" type="button" data-i18n="page.back" hidden></button>
   <button id="about" type="button" class="ghost" data-i18n="help.about"></button>
 </form>
 </main>
@@ -139,8 +140,15 @@ function send(event) {
   if (via?.readyState === 'open') via.send(JSON.stringify({ ...event, n: ++sequence }));
 }
 const sleep = ms => new Promise(done => setTimeout(done, ms));
-const post = (path, data) => fetch(path, { method: 'POST', headers: key ? { 'X-Key': key } : {}, body: JSON.stringify(data) });
-const action = name => post('/guest', { action: name }).catch(() => say(t('guest.unreachable')));
+// Gives up after so many seconds: when the network went away without a word, no answer and no error would ever come.
+function ask(path, seconds, options) {
+  const giveUp = new AbortController();
+  setTimeout(() => giveUp.abort(), seconds * 1000);
+  return fetch(path, { ...options, signal: giveUp.signal });
+}
+const post = (path, data) => ask(path, 10, { method: 'POST', headers: key ? { 'X-Key': key } : {}, body: JSON.stringify(data) });
+// Whether the host did it. If not, it may have ended this session.
+const action = name => post('/guest', { action: name }).then(response => response.ok).catch(() => { say(t('guest.unreachable')); return false; });
 const fullscreen = () => document.documentElement.requestFullscreen?.().catch(() => {});
 
 $('name').value = localStorage.getItem('name') || query.get('name') || deviceName();
@@ -618,7 +626,8 @@ async function answer({ sdp, offer, relay }) {
       sound(prefs.muted);
       keepAwake();
     }
-    if (peer.connectionState === 'failed') { say(t('guest.failed')); action('connect'); }
+    // From the start: whatever cut this off may have ended the session too, and then the host would not listen.
+    if (peer.connectionState === 'failed') { dropVideo(); say(t('guest.failed')); join({ token }); }
   };
   await peer.setRemoteDescription({ type: 'offer', sdp });
   if (prefs.codec) {
@@ -653,6 +662,7 @@ async function handle(message) {
 // Join the host, then handle what it sends for as long as this attempt is current.
 async function join(credentials) {
   const mine = ++attempt;
+  let told = false;  // whether the host said what this device is now
   key = null;
   try {
     const response = await post('/join', { ...credentials, screen: Object.values(ownScreen()).join(' ') });
@@ -673,10 +683,12 @@ async function join(credentials) {
     ({ key } = await response.json());
     while (mine === attempt) {
       // no-store: otherwise Chrome lets only one window ask at a time
-      const poll = await fetch('/poll', { headers: { 'X-Key': key }, cache: 'no-store' });
+      // The host answers within 20 seconds, if only to say that there is nothing.
+      const poll = await ask('/poll', 25, { headers: { 'X-Key': key }, cache: 'no-store' });
       if (!poll.ok) throw new Error('session ended');
       const message = await poll.json();
       if (mine === attempt) await handle(message);
+      told = told || !!message.state;
     }
   } catch (error) {
     if (mine !== attempt) return;
@@ -685,7 +697,7 @@ async function join(credentials) {
     say(t('guest.retrying'));
     await sleep(2000);
     if (mine !== attempt) return;
-    if (token) join({ token, standby: state === 'disconnected' });
+    if (token) join(told ? { token, standby: state === 'disconnected' } : credentials);
     else show(null, t('guest.lost'));
   }
 }
@@ -715,14 +727,20 @@ $('form').onsubmit = event => {
   fullscreen();
   join({ pin: $('pin').value, name: $('name').value });
 };
-$('join').onclick = () => { fullscreen(); key ? action('connect') : join({ token }); };
+$('join').onclick = () => { fullscreen(); say(t('guest.connecting')); join({ token }); };
 $('cancel').onclick = $('leave').onclick = async () => {
   if (state === 'pending') {
     await action('disconnect');
     attempt++;
     show(null, t('guest.cancelled'));
-  } else action('disconnect');
+  } else if (!await action('disconnect')) {  // the host has ended this already, or cannot be reached
+    attempt++;
+    key = null;
+    show('disconnected', t('guest.disconnected'));
+  }
 };
+$('back').hidden = !query.has('back');  // the Android apps, from the version that knows this address
+$('back').onclick = () => { location.href = 'commander:back'; };
 $('unpair').onclick = async () => { await action('unpair'); unpaired(t('guest.forgotten')); };
 addEventListener('pagehide', () => {
   if (key) fetch('/guest', { method: 'POST', keepalive: true, headers: { 'X-Key': key }, body: '{"action":"leave"}' });

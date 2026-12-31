@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Over the black screen until the host's page has loaded. -->
-<com.google.android.material.loadingindicator.LoadingIndicator xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Over the black screen until the host's page has loaded. A host that does not answer can take minutes to fail. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/loading"
-    style="@style/Widget.Material3.LoadingIndicator.Contained"
-    android:layout_width="96dp"
-    android:layout_height="96dp"
-    android:layout_gravity="center"
-    app:containerHeight="96dp"
-    app:containerWidth="96dp"
-    app:indicatorSize="72dp" />
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.material.loadingindicator.LoadingIndicator
+        style="@style/Widget.Material3.LoadingIndicator.Contained"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:layout_gravity="center"
+        app:containerHeight="96dp"
+        app:containerWidth="96dp"
+        app:indicatorSize="72dp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/stop"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="64dp"
+        android:minHeight="48dp"
+        android:text="@string/cancel" />
+</FrameLayout>

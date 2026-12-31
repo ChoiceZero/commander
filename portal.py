@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -83,6 +84,22 @@ def outputs():
     """KDE's monitors: number -> what it says about each."""
     found = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, timeout=5, check=True).stdout
     return {output["id"]: output for output in json.loads(found)["outputs"]}
+
+
+def places():
+    """KDE's monitors that are on: their names, the size of their picture, and where on the desktop they are."""
+    found = []
+    try:
+        for output in filter(lambda output: output["enabled"], outputs().values()):
+            size = output["size"]["width"], output["size"]["height"]
+            if output["rotation"] in (2, 8, 32, 128):  # on its side
+                size = size[::-1]
+            found.append({"name": output["name"], "picture": size, "left": output["pos"]["x"], "top": output["pos"]["y"],
+                          "width": size[0] / output["scale"], "height": size[1] / output["scale"]})
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:  # the page waits for an answer
+        print(f"Could not list the monitors: {error}", file=sys.stderr)
+        return []
+    return found
 
 
 class Monitor(Portal):
@@ -179,7 +196,11 @@ def monitors_only(lines):
 
     def read():
         for line in lines:
-            GLib.idle_add(lambda message=json.loads(line): handle(message) and False)
+            message = json.loads(line)
+            if message["do"] == "places":
+                tell(places=places())
+            else:
+                GLib.idle_add(lambda message=message: handle(message) and False)
         GLib.idle_add(loop.quit)  # its connections close with it, and with them the monitors
     threading.Thread(target=read, daemon=True).start()
     loop.run()

@@ -242,7 +242,7 @@ Sharing an existing screen mirrors it. To extend, turn on **Its own monitor** be
 
 - **KDE Plasma (Wayland):** needs `python3-gi`. The desktop asks once whether to create the monitor; tick **Allow restoring** and it comes back by itself, with the place and scale you gave it. Touch and pen stay on that monitor.
 - **Others:** the monitor is made as described below.
-- **Who films it:** with [these packages](#compress-on-the-graphics-chip-linux) on KDE, nobody has to pick anything and the monitor turns with the device. Otherwise the browser asks which monitor to show, once per connection (**Start its monitor**), and a device that turned gets its new shape the next time.
+- **Who films it:** with [these packages](#compress-on-the-graphics-chip-linux) on KDE, nobody has to pick anything and the monitor turns with the device. Otherwise the browser asks which monitor to show, once (**Start its monitor**). That monitor then waits five minutes for a device that left, and a device that turned gets its new shape the next time.
 
 You can also add monitors yourself and share them: **Add virtual monitor** in the host app, or `--extend`. They go away when the server stops.
 
@@ -265,10 +265,10 @@ Not matched:
 | Spacedesk | Commander |
 |-|-|
 | its own display driver on Windows and macOS | virtual monitors come from the Linux desktop, or on Windows from a separate driver that the host app fetches; none on macOS |
-| a new display appears by itself at the viewer's size and orientation | the same on KDE with GStreamer installed; elsewhere you pick the new monitor once per connection |
+| a new display appears by itself at the viewer's size and orientation | the same on KDE with GStreamer installed; elsewhere you pick the new monitor when the device connects |
 | macOS host | view only, untested |
 | native iOS app | browser, or an app you sign yourself, not yet tried on a real iPhone |
-| touch lands on the right monitor by itself | the same for a device's own monitor on KDE; otherwise, with several monitors on Wayland, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
+| touch lands on the right monitor by itself | the same on KDE, unless two monitors have the same size: then choose under **Touch lands on**; on other Wayland desktops with several monitors, the desktop decides which one the touch screen and the pen cover: set it in the display settings, or use **mouse** |
 | chooses hardware or software encoding | the browser decides; you choose the format |
 | direct USB cable connection, which starts by itself | the same on Android with USB debugging and `adb`; USB tethering on iPhone |
 | app store releases (Google, Apple, Microsoft, Amazon) | you build or sideload |

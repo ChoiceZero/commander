@@ -387,6 +387,12 @@ public class MainActivity extends AppCompatActivity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if ("commander:back".equals(request.getUrl().toString())) {  // the page's Back button
+                    view.post(() -> {
+                        if (view == web) disconnect();
+                    });
+                    return true;
+                }
                 // Only the host's own redirect from http to https may navigate.
                 return !host.equalsIgnoreCase(request.getUrl().getHost());
             }
@@ -458,6 +464,7 @@ public class MainActivity extends AppCompatActivity {
         FrameLayout screen = new FrameLayout(this);
         screen.addView(web);
         getLayoutInflater().inflate(R.layout.loading, screen);
+        screen.findViewById(R.id.stop).setOnClickListener(view -> disconnect());
         setContentView(screen);
         keepClearOfBars(screen, WindowInsetsCompat.Type.ime());  // the picture stays above the keyboard
         back.setEnabled(true);
@@ -469,7 +476,7 @@ public class MainActivity extends AppCompatActivity {
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());
-        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&theme=" + (dark ? "dark" : "light")
+        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&back=1&theme=" + (dark ? "dark" : "light")
                 + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL)
                 + (pin == null ? "" : "#pin=" + pin));
     }

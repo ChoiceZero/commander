@@ -247,6 +247,15 @@ else:  # the added extension comes after the others, and the picture stays whole
         made.resize(width, 700)
         assert moved == expected, moved
     portal.outputs, portal.subprocess = real
+    # where touch goes: the monitors that are on, one of them on its side
+    entry = lambda name, **more: {"name": name, "enabled": True, "rotation": 1, "scale": 2, "pos": {"x": 5, "y": 6},
+                                  "size": {"width": 800, "height": 600}, **more}
+    portal.outputs = lambda: {1: entry("a"), 2: entry("b", enabled=False), 3: entry("c", rotation=2)}
+    assert portal.places() == [{"name": "a", "picture": (800, 600), "left": 5, "top": 6, "width": 400, "height": 300},
+                               {"name": "c", "picture": (600, 800), "left": 5, "top": 6, "width": 300, "height": 400}]
+    portal.outputs = lambda: {1: {"enabled": True}}  # of another version: the page still gets an answer
+    assert portal.places() == []
+    portal.outputs = real[0]
     for lengths in ((11, 5000), (11, 1186), (1183, 2, 1185), (1, 1200, 9000), (3,)):
         parts = [bytes([(1 if i == 0 else 6) << 3]) + os.urandom(n) for i, n in enumerate(lengths)]
         picture = b"\x12\0" + b"".join(bytes([part[0] | 2]) + size(len(part) - 1) + part[1:] for part in parts)
@@ -985,6 +994,41 @@ if shutil.which("node"):
         own = re.sub(r"__[A-Z]+__", "null", own.replace("__SCRIPT__", ""))
         assert own.strip()
         subprocess.run(["node", "--check", "-"], input=bundle.script() + own, text=True, encoding="utf-8", check=True)
+
+# which monitor touch goes to, and which one was picked in the desktop's dialog
+if shutil.which("node"):
+    text = Path(__file__).with_name("host.html").read_text(encoding="utf-8")
+    functions = "".join(text[text.index(start):text.index(end)] for start, end in (
+        ("// The monitor that this device's touch", "// Input goes to the server"), ("async function findPlace(", "// KDE keeps a touchscreen")))
+    subprocess.run(["node", "-e", """
+const main = { name: 'main', picture: [1920, 1080], left: 0, top: 0, width: 1920, height: 1080 };
+const phone = { name: 'phone', picture: [1200, 2400], left: 1920, top: 0, width: 600, height: 1200 };
+let places = [main, phone], own = new Map(), mine = new Map(), touching = new Map(), details = null, stream = {}, size = {}, chosen = '';
+const source = id => own.get(id) || stream, settings = () => ({ screen: chosen }), $ = () => ({ value: '' });
+const locate = async () => places, pictureSize = async () => size, turnTouch = () => {};
+""" + functions + """
+const assert = require('assert'), touch = { t: 'touch', x: .5, y: .5 }, click = { ...touch, t: 'down' };
+(async () => {
+  const picked = async (before, width, height) => { size = { width, height }; const media = {}; await findPlace(media, before); return media.place?.name; };
+  assert.equal(await picked([main], 1920, 1080), 'phone');  // made by the dialog, whatever its size
+  assert.equal(await picked(places, 1200, 2400), 'phone');
+  assert.equal(await picked(places, 1920, 1080), 'main');
+  assert.equal(await picked(places, 640, 480), undefined);  // a window
+  assert.deepEqual(toDesktop(touch, 'x'), touch);  // unknown: as it came
+  stream.place = phone;
+  assert.deepEqual(toDesktop({ ...click, screen: 'evil' }, 'x'), { ...click, x: 2220 / 2520, y: .5 });
+  assert.deepEqual(toDesktop(touch, 'x'), { ...touch, x: 2220 / 2520, y: .5 });  // it could get no touchscreen
+  touching.set('phone', true);
+  assert.deepEqual(toDesktop({ ...touch, screen: 'evil' }, 'x'), { ...touch, screen: 'phone' });
+  [details, chosen] = [{ screens: [main, phone].map(({ name, ...rest }) => rest) }, '0'];  // the user's choice wins
+  assert.equal(landing('x').name, 'main');
+  chosen = '';
+  own.set('x', {}), mine.set('x', { name: 'phone' }), stream.place = main;  // a monitor of its own
+  assert.equal(landing('x').name, 'phone');
+  assert.equal(landing('x').at, phone);
+  own.set('x', { place: main });  // but another one was picked
+  assert.equal(landing('x').name, 'main');
+})().catch(error => { console.error(error); process.exit(1); });"""], check=True)
 
 # update check: nightly sorts below its release, and 0.0.10 above 0.0.9
 if shutil.which("node"):

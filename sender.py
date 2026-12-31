@@ -48,7 +48,7 @@ except (ImportError, ValueError) as error:  # not installed
         sys.exit()
     sys.exit(portal.monitors_only(sys.stdin))
 
-from portal import Monitor, Portal, monitors_only, tell  # noqa: E402
+from portal import Monitor, Portal, monitors_only, places, tell  # noqa: E402
 
 # How each format is cut into packets, and what the guest must know about it besides its name. The encoders that come
 # with Commander only make VP8, VP9 and AV1, whose makers ask no royalties. Never add one for H.264 or H.265, as
@@ -952,6 +952,8 @@ def read(lines, folders, loop):
             if message["do"] == "add":
                 add(message["name"], folders[-1])
             load(folders)
+        elif message["do"] == "places":
+            tell(places=places())
         else:
             GLib.idle_add(lambda message=message: handle(message) and False)
     GLib.idle_add(lambda: [media.stop() for media in tuple(medias.values())] and False)

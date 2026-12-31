@@ -33,7 +33,8 @@ Con el teclado en pantalla abierto, una barra en la parte superior tiene Esc, Ta
 - Comprueba **Permitir ratón y tacto** y **Permitir escribir** para el dispositivo en la aplicación anfitriona.
 - Para escribir hace falta **Cifrado** (`--encrypt`).
 - En Linux, pulsa **Permitir el control remoto** en la aplicación anfitriona y escribe la contraseña de administrador. Basta con una vez. Desde entonces, cualquier programa que ejecutes puede simular entradas. Para deshacerlo, borra `/etc/udev/rules.d/60-commander-uinput.rules` y reinicia.
-- En Wayland con varios monitores, elige en los ajustes de pantalla qué monitor cubre la pantalla táctil, o usa **ratón**.
+- Con varios monitores en KDE, el toque va al que compartes. Si dos tienen el mismo tamaño, elígelo en **El tacto actúa sobre**, después de **Listar pantallas**.
+- En otros escritorios Wayland con varios monitores, elige en los ajustes de pantalla qué monitor cubre la pantalla táctil, o usa **ratón**.
 
 ## La imagen va lenta o borrosa
 - Usa un cable USB o Wi-Fi de 5 GHz cerca del router.
@@ -91,7 +92,7 @@ Commander no trae ninguno. La página **Configuración inicial** tiene un botón
 Todos necesitan también los paquetes de la sección sobre comprimir en el chip gráfico. Vuelve a abrir Commander después de instalar algo. Pocos navegadores muestran H.265, y los que no pueden reciben VP8 si este equipo tiene un codificador de VP8 que funcione.
 
 ## Ampliar en vez de duplicar
-Activa **Monitor propio** junto al dispositivo. El ordenador gana un monitor del tamaño de ese dispositivo, que aparece cuando se conecta y desaparece cuando se va. Desactívalo para volver a duplicar. En KDE, marca la opción de restaurar cuando el escritorio pregunte y solo lo hará una vez. Si es el navegador el que captura la pantalla, pregunta cada vez qué monitor mostrar: pulsa **Iniciar su monitor**.
+Activa **Monitor propio** junto al dispositivo. El ordenador gana un monitor del tamaño de ese dispositivo, que aparece cuando se conecta y desaparece cuando se va. Desactívalo para volver a duplicar. En KDE, marca la opción de restaurar cuando el escritorio pregunte y solo lo hará una vez. Si es el navegador el que captura la pantalla, pregunta cada vez qué monitor mostrar: pulsa **Iniciar su monitor**. Ese monitor espera cinco minutos a un dispositivo que se ha ido.
 
 Para añadir tú un monitor: pulsa **Añadir monitor virtual** en la aplicación anfitriona y comparte ese monitor.
 - **KDE:** instala antes `krfb`.

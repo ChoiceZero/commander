@@ -33,7 +33,8 @@ Quand le clavier à l’écran est ouvert, une barre en haut propose Esc, Tab, C
 - Vérifiez **Autoriser souris et tactile** et **Autoriser la saisie** pour l’appareil dans l’application hôte.
 - La saisie exige **Chiffré** (`--encrypt`).
 - Sous Linux, cliquez sur **Autoriser le contrôle à distance** dans l’application hôte et saisissez le mot de passe administrateur. Une seule fois suffit. Dès lors, tout programme que vous lancez peut simuler des saisies. Pour annuler, supprimez `/etc/udev/rules.d/60-commander-uinput.rules` et redémarrez l’ordinateur.
-- Sous Wayland avec plusieurs écrans, choisissez dans les paramètres d’affichage l’écran couvert par l’écran tactile, ou prenez **souris**.
+- Avec plusieurs écrans sous KDE, le toucher va à celui que vous partagez. Si deux ont la même taille, choisissez-le sous **Le tactile agit sur**, après **Lister les écrans**.
+- Sous un autre bureau Wayland avec plusieurs écrans, choisissez dans les paramètres d’affichage l’écran couvert par l’écran tactile, ou prenez **souris**.
 
 ## L’image est lente ou floue
 - Utilisez un câble USB ou le Wi-Fi 5 GHz près du routeur.
@@ -91,7 +92,7 @@ Commander n’en fournit aucun. La page **Configuration** a un bouton **Ajouter*
 Tous demandent aussi les paquets de la section **Compresser avec la puce graphique**. Redémarrez Commander après une installation. Peu de navigateurs affichent H.265, et les autres reçoivent VP8 si cet ordinateur a un encodeur VP8 qui fonctionne.
 
 ## Étendre au lieu de dupliquer
-Activez **Écran indépendant** à côté de l’appareil. L’ordinateur gagne un écran de la taille de cet appareil, qui apparaît quand il se connecte et disparaît quand il part. Désactivez pour dupliquer à nouveau. Sous KDE, cochez l’option de restauration quand le bureau pose la question, et il ne la pose qu’une fois. Si c’est le navigateur qui filme l’écran, il demande à chaque fois quel écran montrer : cliquez sur **Démarrer son écran**.
+Activez **Écran indépendant** à côté de l’appareil. L’ordinateur gagne un écran de la taille de cet appareil, qui apparaît quand il se connecte et disparaît quand il part. Désactivez pour dupliquer à nouveau. Sous KDE, cochez l’option de restauration quand le bureau pose la question, et il ne la pose qu’une fois. Si c’est le navigateur qui filme l’écran, il demande à chaque fois quel écran montrer : cliquez sur **Démarrer son écran**. Cet écran attend cinq minutes un appareil parti.
 
 Pour ajouter un écran vous-même : cliquez sur **Ajouter un écran virtuel** dans l’application hôte, puis partagez cet écran.
 - **KDE :** installez d’abord `krfb`.
