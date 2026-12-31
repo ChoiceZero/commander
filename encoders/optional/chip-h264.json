@@ -1,0 +1,11 @@
+{
+ "name": "H.264 (graphics chip)",
+ "codec": "H264",
+ "encoder": [
+  "vah264enc name=encoder rate-control=cbr target-usage=7 key-int-max=1024 b-frames=0 ref-frames=1",
+  "vah264lpenc name=encoder rate-control=cbr target-usage=7 key-int-max=1024 b-frames=0 ref-frames=1"
+ ],
+ "graphics_memory": true,
+ "buffer": "cpb-size",
+ "needs": "gstreamer1.0-plugins-bad, intel-media-va-driver-non-free / mesa-va-drivers"
+}

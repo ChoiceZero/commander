@@ -209,6 +209,19 @@ else:  # the added extension comes after the others, and the picture stays whole
     assert sender.encoders["either.json"].error is None, sender.encoders["either.json"].error
     assert sender.encoders["either.json"].about["encoder"].startswith("vp8enc")
     assert sender.Gst.ElementFactory.make("commanderav1pay")
+    # the optional ones are only offered, until one is added to the user's own. One that is there already is not touched.
+    offered = {o["id"]: o for o in sender.optional()}
+    assert offered and all(o["name"] and o["needs"] and o["hardware"] <= o["there"] for o in offered.values()), offered
+    sender.add("../intel-vp8.json", mine), sender.add("nothing.json", mine), sender.add("processor-h264.json", mine / "new")
+    assert [path.name for path in (mine / "new").iterdir()] == ["processor-h264.json"] and not (mine / "intel-vp8.json").exists()
+    (mine / "nvidia-h264.json").write_text("mine")
+    sender.add("nvidia-h264.json", mine)
+    assert (mine / "nvidia-h264.json").read_text() == "mine"
+    # what the advice in the host app is based on
+    for card, vendor in (("card0", "0x10de"), ("card1", "0x8086"), ("card2", "0x1234")):
+        (mine / "class/drm" / card / "device").mkdir(parents=True)
+        (mine / "class/drm" / card / "device/vendor").write_text(vendor + "\n")
+    assert sender.computer(mine)["graphics"] == ["Intel", "NVIDIA"] and sender.computer(mine / "none")["graphics"] == []
     # AV1 packets put together again are the picture, without its first mark, which must not be sent
     def size(n):
         return bytes([n & 127 | 128, n >> 7]) if n > 127 else bytes([n])
@@ -305,6 +318,8 @@ else:  # the added extension comes after the others, and the picture stays whole
         assert said[-1]["state"] == "failed" and said[-1]["error"] and not sender.peers
 for file in Path("encoders").glob("*.json"):  # what comes with Commander must be free of royalties
     assert json.loads(file.read_text())["codec"] in ("VP8", "VP9", "AV1"), file
+for file in Path("encoders/optional").glob("*.json"):  # these only call what the user installed
+    assert {"name", "codec", "encoder", "needs"} <= set(json.loads(file.read_text())) and not Path("encoders", file.name).exists(), file
 
 # Commander's own encoder: a decoder that somebody else wrote shows exactly the pixels it thinks it sent
 library = Path("rust/target/release/libcommander_vp8.so")

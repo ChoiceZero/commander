@@ -5,12 +5,32 @@ not contain. The host page is in charge: it sends one JSON message per line and 
 import ctypes
 import json
 import os
+import platform
 import re
+import shutil
 import sys
 import threading
 import time
 from pathlib import Path
 
+
+def computer(system=Path("/sys")):
+    """What this computer has to compress with, for the advice in the host app. This works without GStreamer."""
+    makers = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}
+    found = {makers.get(file.read_text().strip()) for file in system.glob("class/drm/card*/device/vendor")}
+    try:
+        release = platform.freedesktop_os_release()
+    except OSError:
+        release = {}
+    install = ""
+    if "ubuntu" in f"{release.get('ID')} {release.get('ID_LIKE')}".split():  # others name the packages differently
+        install = ("sudo apt install python3-gi gstreamer1.0-pipewire gstreamer1.0-nice gstreamer1.0-plugins-bad"
+                   " gir1.2-gst-plugins-bad-1.0" + " intel-media-va-driver-non-free" * ("Intel" in found))
+    return {"graphics": sorted(found - {None}), "threads": os.cpu_count(), "install": install}
+
+
+if __name__ == "__main__":
+    print(json.dumps({"computer": computer()}), flush=True)
 try:
     import gi
     for name in ("Gst", "GstRtp", "GstSdp", "GstVideo", "GstWebRTC"):
@@ -32,18 +52,21 @@ from portal import Monitor, Portal, monitors_only, tell  # noqa: E402
 
 # How each format is cut into packets, and what the guest must know about it besides its name. The encoders that come
 # with Commander only make VP8, VP9 and AV1, whose makers ask no royalties. Never add one for H.264 or H.265, as
-# distributing those can cost license fees. H.264 is here for people who bring an encoder that they may use.
+# distributing those can cost license fees. They are here for people who bring an encoder that they may use, and the
+# files in encoders/optional only say how to call one: they do nothing until the user adds them.
 CODECS = {
     "VP8": ("rtpvp8pay picture-id-mode=15-bit", ""),
     "VP9": ("rtpvp9pay picture-id-mode=15-bit", ""),
     "AV1": ("av1parse ! commanderav1pay", ""),
     # without a profile, as the encoder decides that: guests then assume the simplest, but show others too
     "H264": ("h264parse config-interval=-1 ! rtph264pay aggregate-mode=zero-latency", ",packetization-mode=(string)1"),
+    "H265": ("h265parse config-interval=-1 ! rtph265pay aggregate-mode=zero-latency", ""),
 }
 TWCC = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
 PLAYOUT = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
 PLAIN = "video/x-raw,format={BGRx,BGRA,RGBx,RGBA}"
 SHIPPED = Path(__file__).resolve().parent / "encoders"
+OPTIONAL = SHIPPED / "optional"
 
 # Commander's own encoder, beside this file in the standalone app
 OWN = [Path(__file__).resolve().parent / folder / "libcommander_vp8.so" for folder in ("", "rust/target/release")]
@@ -276,6 +299,7 @@ class Encoder:
     def __init__(self, path, text):
         self.text, self.own, self.error = text, path.parent != SHIPPED, None
         self.chip = None  # the converter of the chip that it runs on
+        self.hardware = False
         self.about = {"name": path.stem, "format": "NV12", "graphics_memory": False, "bitrate": "bitrate", "unit": 1000,
                       "buffer": None, "max_mbps": 100}
         # And "plain_format", if another one is better from normal memory. "graphics_memory" can also be "if there": then
@@ -321,6 +345,7 @@ class Encoder:
         """Really compress something: that the plugin is there says nothing about the chip or its driver."""
         element = Gst.parse_bin_from_description(self.about["encoder"], False).get_by_name("encoder")
         where = element and device(element)
+        self.hardware = bool(element) and is_hardware(element.get_factory())
         self.chip = next((name for name, chip in chips().items() if where and chip == where), None)
         test = Gst.parse_launch(f"videotestsrc num-buffers=3 ! {self.line(self.chip)} ! {self.packets()} !"
                                 " fakesink name=out sync=false")
@@ -337,6 +362,29 @@ class Encoder:
             raise end.parse_error()[0]
         if not end or not packet:
             raise ValueError("no picture came out of it")
+
+
+def is_hardware(factory):
+    return "Hardware" in factory.get_metadata("klass")
+
+
+def optional():
+    """The files that the user can add with one click. An element is only there if its driver is too."""
+    for path in sorted(OPTIONAL.glob("*.json")):
+        about = json.loads(path.read_text(encoding="utf-8"))
+        factory = next(filter(None, (Gst.ElementFactory.find(one.split()[0]) for one in choices(about["encoder"]))), None)
+        yield {"id": path.name, "name": about["name"], "needs": about["needs"], "there": bool(factory),
+               "hardware": bool(factory) and is_hardware(factory)}
+
+
+def add(name, folder):
+    """One that is there already stays, as the user may have changed it."""
+    try:
+        if name in [path.name for path in OPTIONAL.glob("*.json")] and not (folder / name).exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(OPTIONAL / name, folder / name)
+    except OSError as error:
+        tell(problem=str(error))
 
 
 def load(folders):
@@ -356,8 +404,8 @@ def load(folders):
         del encoders[name]
     tell(encoders=[{"id": name, "name": str(encoders[name].about["name"]), "codec": encoders[name].about.get("codec"),
                     "chip": encoders[name].about["graphics_memory"] is True, "own": encoders[name].own,
-                    "experimental": bool(encoders[name].about.get("experimental")),
-                    "error": encoders[name].error} for name in files])
+                    "experimental": bool(encoders[name].about.get("experimental")), "hardware": encoders[name].hardware,
+                    "error": encoders[name].error} for name in files], optional=list(optional()))
 
 
 def chip_formats(chip):
@@ -900,7 +948,9 @@ def read(lines, folders, loop):
     load(folders)
     for line in lines:
         message = json.loads(line)
-        if message["do"] == "list":
+        if message["do"] in ("list", "add"):
+            if message["do"] == "add":
+                add(message["name"], folders[-1])
             load(folders)
         else:
             GLib.idle_add(lambda message=message: handle(message) and False)
