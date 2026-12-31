@@ -33,7 +33,8 @@ Im **Menü** gibt es außerdem: **Drehen, um den Bildschirm zu füllen**, für e
 - In der Host-App **Maus und Touch erlauben** und **Tippen erlauben** für das Gerät prüfen.
 - Zum Tippen braucht es **Verschlüsselt** (`--encrypt`).
 - Unter Linux in der Host-App **Fernsteuerung erlauben** anklicken und das Administratorpasswort eingeben. Einmal genügt. Ab dann kann jedes von dir gestartete Programm Eingaben vortäuschen. Zum Rückgängigmachen `/etc/udev/rules.d/60-commander-uinput.rules` löschen und neu starten.
-- Unter Wayland mit mehreren Monitoren in den Anzeigeeinstellungen wählen, welchen Monitor der Touchscreen abdeckt, oder **Maus** nehmen.
+- Mit mehreren Monitoren unter KDE landet die Berührung auf dem geteilten. Sind zwei gleich groß, wähle ihn unter **Berührung wirkt auf**, nach **Bildschirme auflisten**.
+- Auf anderen Wayland-Desktops mit mehreren Monitoren in den Anzeigeeinstellungen wählen, welchen Monitor der Touchscreen abdeckt, oder **Maus** nehmen.
 
 ## Das Bild ist langsam oder unscharf
 - USB-Kabel oder 5-GHz-WLAN in Routernähe verwenden.
@@ -91,7 +92,7 @@ Commander enthält nichts davon. Die Seite **Einrichtung** hat für jeden einen 
 Alle brauchen auch die Pakete unter **Auf dem Grafikchip komprimieren**. Starte Commander neu, wenn du etwas installiert hast. Wenige Browser zeigen H.265, und die anderen bekommen VP8, wenn dieser Computer einen funktionierenden Encoder dafür hat.
 
 ## Erweitern statt spiegeln
-Beim Gerät **Eigener Monitor** einschalten. Der Computer erhält einen Monitor in der Größe dieses Geräts, der beim Verbinden erscheint und beim Trennen verschwindet. Ausgeschaltet wird wieder gespiegelt. Unter KDE das Häkchen zum Wiederherstellen setzen, dann fragt der Desktop nur einmal. Wenn der Browser den Bildschirm filmt, fragt er jedes Mal, welchen Monitor er zeigen soll: **Monitor starten** anklicken.
+Beim Gerät **Eigener Monitor** einschalten. Der Computer erhält einen Monitor in der Größe dieses Geräts, der beim Verbinden erscheint und beim Trennen verschwindet. Ausgeschaltet wird wieder gespiegelt. Unter KDE das Häkchen zum Wiederherstellen setzen, dann fragt der Desktop nur einmal. Wenn der Browser den Bildschirm filmt, fragt er jedes Mal, welchen Monitor er zeigen soll: **Monitor starten** anklicken. Dieser Monitor wartet fünf Minuten auf ein Gerät, das weg ist.
 
 Selbst einen Monitor hinzufügen: in der Host-App **Virtuellen Monitor hinzufügen** anklicken und diesen Monitor freigeben.
 - **KDE:** vorher `krfb` installieren.

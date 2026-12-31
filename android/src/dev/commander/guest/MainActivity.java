@@ -39,6 +39,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.Switch;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -531,6 +532,9 @@ public class MainActivity extends Activity {
         // Once a host was seen encrypted, never fall back to plain HTTP.
         boolean encrypted = target.https || target.trusted(preferences()) != null;
 
+        // Until the host's page has loaded. A host that does not answer can take minutes to fail.
+        Button stop = button(getString(R.string.cancel), highest, fg);
+        stop.setOnClickListener(view -> disconnect());
         web = new WebView(this);
         web.setBackgroundColor(bg);  // no white flash while the page loads
         web.getSettings().setJavaScriptEnabled(true);
@@ -539,6 +543,12 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if ("commander:back".equals(request.getUrl().toString())) {  // the page's Back button
+                    view.post(() -> {
+                        if (view == web) disconnect();
+                    });
+                    return true;
+                }
                 // Only the host's own redirect from http to https may navigate.
                 return !host.equalsIgnoreCase(request.getUrl().getHost());
             }
@@ -583,6 +593,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView view, String url) {
+                stop.setVisibility(View.GONE);
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
                     view.post(() -> {
@@ -594,7 +609,13 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        setContentView(web);
+        FrameLayout screen = new FrameLayout(this);
+        screen.addView(web);
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        place.bottomMargin = dp(64);
+        screen.addView(stop, place);
+        setContentView(screen);
         if (wifi != null) wifi.acquire();
         stayConnected(host);
         if (Build.VERSION.SDK_INT >= 30) web.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
@@ -602,7 +623,7 @@ public class MainActivity extends Activity {
         FastScreen.use(this, true);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&theme=" + (dark ? "dark" : "light")
+        web.loadUrl((encrypted ? "https://" : "http://") + host + ":" + target.port + "/?app=android&back=1&theme=" + (dark ? "dark" : "light")
                 + "&lang=" + Prefs.language(this) + "&name=" + Uri.encode(Build.MODEL));
     }
 

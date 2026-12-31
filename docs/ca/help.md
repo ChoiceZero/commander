@@ -33,7 +33,8 @@ Amb el teclat en pantalla obert, una barra a la part superior té Esc, Tab, Ctrl
 - Comprova **Permet el ratolí i el toc** i **Permet escriure** per al dispositiu a l’aplicació amfitriona.
 - Per escriure cal **Xifrat** (`--encrypt`).
 - A Linux, prem **Permet el control remot** a l’aplicació amfitriona i escriu la contrasenya d’administrador. Amb una vegada n’hi ha prou. Des d’aleshores, qualsevol programa que executis pot simular entrades. Per desfer-ho, esborra `/etc/udev/rules.d/60-commander-uinput.rules` i reinicia.
-- A Wayland amb diversos monitors, tria a la configuració de pantalla quin monitor cobreix la pantalla tàctil, o fes servir **ratolí**.
+- Amb diversos monitors a KDE, el toc va al que comparteixes. Si dos tenen la mateixa mida, tria’l a **El toc actua sobre**, després de **Llista les pantalles**.
+- En altres escriptoris Wayland amb diversos monitors, tria a la configuració de pantalla quin monitor cobreix la pantalla tàctil, o fes servir **ratolí**.
 
 ## La imatge va lenta o borrosa
 - Fes servir un cable USB o Wi-Fi de 5 GHz a prop de l’encaminador.
@@ -91,7 +92,7 @@ Commander no en porta cap. La pàgina **Configuració inicial** té un botó **A
 Tots necessiten també els paquets de la secció sobre comprimir al xip gràfic. Torna a obrir Commander després d’instal·lar alguna cosa. Pocs navegadors mostren H.265, i els que no poden reben VP8 si aquest equip té un codificador de VP8 que funcioni.
 
 ## Ampliar en lloc de duplicar
-Activa **Monitor propi** al costat del dispositiu. L’ordinador guanya un monitor de la mida d’aquell dispositiu, que apareix quan es connecta i desapareix quan se’n va. Desactiva-ho per tornar a duplicar. A KDE, marca l’opció de restaurar quan l’escriptori ho pregunti i només ho farà una vegada. Si és el navegador qui captura la pantalla, pregunta cada vegada quin monitor cal mostrar: prem **Inicia el seu monitor**.
+Activa **Monitor propi** al costat del dispositiu. L’ordinador guanya un monitor de la mida d’aquell dispositiu, que apareix quan es connecta i desapareix quan se’n va. Desactiva-ho per tornar a duplicar. A KDE, marca l’opció de restaurar quan l’escriptori ho pregunti i només ho farà una vegada. Si és el navegador qui captura la pantalla, pregunta cada vegada quin monitor cal mostrar: prem **Inicia el seu monitor**. Aquest monitor espera cinc minuts un dispositiu que ha marxat.
 
 Per afegir tu un monitor: prem **Afegeix un monitor virtual** a l’aplicació amfitriona i comparteix aquell monitor.
 - **KDE:** instal·la abans `krfb`.
