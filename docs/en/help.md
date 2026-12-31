@@ -88,7 +88,7 @@ Commander brings none of these. The **Setup** page has an **Add** button for eac
 - **H.264 and H.265 on Intel and AMD graphics:** on Ubuntu `intel-media-va-driver-non-free` for Intel and `mesa-va-drivers` for AMD, on Fedora `intel-media-driver` and `mesa-va-drivers-freeworld` from [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
 - **H.264 on the processor (x264):** `gstreamer1.0-plugins-ugly` on Ubuntu, `gst-plugins-ugly` on Arch.
 
-The first two also need the packages listed under **Compress on the graphics chip**. Start Commander again after you installed something. Few browsers show H.265, and those that do not get VP8.
+All of them also need the packages listed under **Compress on the graphics chip**. Start Commander again after you installed something. Few browsers show H.265, and those that do not get VP8 if this computer has a working encoder for it.
 
 ## Extend instead of mirror
 Turn on **Its own monitor** beside the device. The computer gains a monitor of that device's size, which comes when it connects and goes when it leaves. Turn it off to mirror again. On KDE, tick **Allow restoring** when the desktop asks, and it asks only once. If the browser films the screen, it asks each time which monitor to show: click **Start its monitor**.

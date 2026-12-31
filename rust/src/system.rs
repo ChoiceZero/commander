@@ -69,8 +69,11 @@ pub fn private_write(path: &Path, text: &str) -> io::Result<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(&temp)?.write_all(text.as_bytes())?;
-    std::fs::rename(&temp, path)
+    let saved = options.open(&temp).and_then(|mut file| file.write_all(text.as_bytes())).and_then(|()| std::fs::rename(&temp, path));
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    saved
 }
 
 pub fn private_folder(path: &Path) -> io::Result<()> {
@@ -478,6 +481,15 @@ pub fn load_tls(folder: &Path) -> Result<Tls, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_save_leaves_nothing_behind() {
+        let folder = std::env::temp_dir().join(format!("commander-{}", super::hex(&super::random::<4>())));
+        std::fs::create_dir_all(folder.join("taken")).unwrap();
+        assert!(super::private_write(&folder.join("taken"), "x").is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn bytes_as_text() {

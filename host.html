@@ -245,8 +245,9 @@ function sendView(id) {
 
 function status() {
   const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
-  const left = devices.some(d => d.state === 'connected' && source(d.id) && !peers.has(d.id));
-  say(!running ? t('tk.stopped') : left ? t('host.noneWorks') : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
+  // without a connection, or with one that every encoder failed for
+  const left = devices.filter(d => d.state === 'connected' && source(d.id) && (!peers.has(d.id) || refused.get(d.id)?.has(peers.get(d.id).pc.encoder?.id)));
+  say(!running ? t('tk.stopped') : left.length ? t('host.noneWorks', { name: left.map(d => d.name).join(', ') }) : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
   $('status').dataset.state = stream || own.size ? 'connected' : '';
   $('stop').hidden = !stream && !own.size;
 }
@@ -488,7 +489,7 @@ async function offer({ id, epoch }) {
     if (peers.get(id) !== peer) return;
     refused.set(id, (refused.get(id) || new Map()).set(pc.encoder.id, error));
     listEncoders();
-    if (!encoderFor(id)) return;
+    if (!encoderFor(id)) return status();
     drop(id);
     reconcile();
   };

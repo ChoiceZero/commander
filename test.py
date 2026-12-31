@@ -499,6 +499,15 @@ assert guest("disconnect", key) == 200 and devices()[0]["state"] == "disconnecte
 assert guest("connect", key) == 200 and devices()[0]["state"] == "connected"
 assert guest("leave", key) == 200 and devices()[0]["state"] == "offline"
 
+# a save that fails leaves nothing behind
+folder = Path(tempfile.mkdtemp())
+(folder / "taken").mkdir()
+try:
+    commander.private_write(folder / "taken", "x")
+    raise AssertionError("it wrote over a folder")
+except OSError:
+    assert [path.name for path in folder.iterdir()] == ["taken"]
+
 # the pairing survives a server restart, with no PIN and no Accept
 srv.shutdown()
 srv = start(store)
@@ -515,7 +524,7 @@ again = call("/join", {"token": token})[1]["key"]
 poll.join(2)
 assert answer == [{"state": "replaced"}]  # so that the older window stays away
 assert len(devices()) == 1 and devices()[0]["state"] == "connected"
-assert call("/poll", key=key)[0] == 403  # replaced by the newer session
+assert event(key) == {"state": "replaced"} and call("/poll", key="x")[0] == 403  # also if it was not asking just then
 
 # forget ends the pairing
 assert control("forget", devices()[0]["id"]) == 200
@@ -1287,7 +1296,7 @@ def check_outside(kind, token):
     assert answer == [{"state": "replaced"}]
     before = state()["version"]
     assert guest("nothing", again) == 409 and call("/join", {"token": "nope"})[0] == 401 and state()["version"] == before
-    assert call("/poll", key=key)[0] == 403 and len(devices()) == 1  # replaced by the newer session
+    assert event(key) == {"state": "replaced"} and call("/poll", key="x")[0] == 403 and len(devices()) == 1  # also if it was not asking just then
     assert guest("leave", again) == 200 and devices() == [{"id": device["id"], "name": "Phone ñ", "state": "offline", "paired": True}]
 
     # rejected, cancelled, allowed once

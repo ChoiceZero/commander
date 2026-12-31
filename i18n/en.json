@@ -44,7 +44,7 @@
  "host.encoderHint": "Compresses the picture. Automatic uses the graphics chip if it can. You can swap encoders while sharing. Changing to or from the browser applies the next time you share.",
  "host.encoderRefused": "{name} gets VP8 instead ({error}).",
  "host.noEncoder": "This encoder does not work on this computer, so the browser compresses. See the help page for what to install.",
- "host.noneWorks": "No encoder works on this computer. Stop sharing, choose Browser as the encoder and share again.",
+ "host.noneWorks": "No encoder works for {name}. Stop sharing, choose Browser as the encoder and share again.",
  "host.monitors": "Monitors",
  "host.preview": "Preview",
  "host.devices": "Devices",

@@ -88,7 +88,7 @@ Commander n’en fournit aucun. La page **Configuration** a un bouton **Ajouter*
 - **H.264 et H.265 sur puces Intel et AMD :** sous Ubuntu `intel-media-va-driver-non-free` pour Intel et `mesa-va-drivers` pour AMD, sous Fedora `intel-media-driver` et `mesa-va-drivers-freeworld` de [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
 - **H.264 sur le processeur (x264) :** `gstreamer1.0-plugins-ugly` sous Ubuntu, `gst-plugins-ugly` sous Arch.
 
-Les deux premiers demandent aussi les paquets de la section **Compresser avec la puce graphique**. Redémarrez Commander après une installation. Peu de navigateurs affichent H.265, et les autres reçoivent VP8.
+Tous demandent aussi les paquets de la section **Compresser avec la puce graphique**. Redémarrez Commander après une installation. Peu de navigateurs affichent H.265, et les autres reçoivent VP8 si cet ordinateur a un encodeur VP8 qui fonctionne.
 
 ## Étendre au lieu de dupliquer
 Activez **Écran indépendant** à côté de l’appareil. L’ordinateur gagne un écran de la taille de cet appareil, qui apparaît quand il se connecte et disparaît quand il part. Désactivez pour dupliquer à nouveau. Sous KDE, cochez l’option de restauration quand le bureau pose la question, et il ne la pose qu’une fois. Si c’est le navigateur qui filme l’écran, il demande à chaque fois quel écran montrer : cliquez sur **Démarrer son écran**.

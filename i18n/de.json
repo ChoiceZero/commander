@@ -44,7 +44,7 @@
  "host.encoderHint": "Komprimiert das Bild. Automatisch heißt: der Grafikchip, falls möglich. Encoder lassen sich während der Freigabe wechseln. Ein Wechsel zum Browser oder von ihm weg gilt ab der nächsten Freigabe.",
  "host.encoderRefused": "{name} bekommt stattdessen VP8 ({error}).",
  "host.noEncoder": "Dieser Encoder funktioniert auf diesem Computer nicht, daher komprimiert der Browser. Die Hilfeseite zeigt, was zu installieren ist.",
- "host.noneWorks": "Auf diesem Computer funktioniert kein Encoder. Beende die Freigabe, wähle Browser als Encoder und teile erneut.",
+ "host.noneWorks": "Für {name} funktioniert kein Encoder. Beende die Freigabe, wähle Browser als Encoder und teile erneut.",
  "host.monitors": "Monitore",
  "host.preview": "Vorschau",
  "host.devices": "Geräte",

@@ -68,6 +68,7 @@ pub struct State {
     pub cable: Arc<Cable>,
     pub local_name: Option<String>,
     pub sessions: Vec<Session>,
+    pub replaced: HashMap<String, String>, // device id -> the key of its session that a newer one replaced
     pub devices: Vec<Device>,
 }
 
@@ -158,7 +159,7 @@ impl Server {
             audio: Mutex::default(),
             quit: Mutex::new(quit),
             state: Mutex::new(State {
-                version: 0, epoch: 0, pin: new_pin(), failures: HashMap::new(), open: true, on: true, stopping: false,
+                version: 0, epoch: 0, pin: new_pin(), failures: HashMap::new(), replaced: HashMap::new(), open: true, on: true, stopping: false,
                 tls: None, cable: Cable::new(0, 0, "http", || {}), local_name: None, sessions: Vec::new(),
                 devices: read_devices(&settings.store),
             }),
@@ -396,6 +397,7 @@ impl Server {
             let old = state.sessions.remove(at);
             old.mail.put(json!({"state": "replaced"})); // if that is another window, it must not come back by itself
             self.passes.remove(&old.pass);
+            state.replaced.insert(old.id, old.key);
         }
         // Browsers hide LAN addresses behind *.local names that often fail to resolve,
         // so remember the real ones and write them back into the SDP.

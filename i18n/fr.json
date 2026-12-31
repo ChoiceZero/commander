@@ -44,7 +44,7 @@
  "host.encoderHint": "Compresse l’image. En automatique, la puce graphique sert si possible. Vous pouvez changer d’encodeur pendant le partage. Passer au navigateur, ou le quitter, s’applique au prochain partage.",
  "host.encoderRefused": "{name} reçoit du VP8 à la place ({error}).",
  "host.noEncoder": "Cet encodeur ne fonctionne pas sur cet ordinateur, donc le navigateur compresse. La page d’aide indique quoi installer.",
- "host.noneWorks": "Aucun encodeur ne fonctionne sur cet ordinateur. Arrêtez le partage, choisissez Navigateur comme encodeur et partagez à nouveau.",
+ "host.noneWorks": "Aucun encodeur ne fonctionne pour {name}. Arrêtez le partage, choisissez Navigateur comme encodeur et partagez à nouveau.",
  "host.monitors": "Écrans",
  "host.preview": "Aperçu",
  "host.devices": "Appareils",

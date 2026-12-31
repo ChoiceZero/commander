@@ -44,7 +44,7 @@
  "host.encoderHint": "Comprimeix la imatge. En automàtic s’usa el xip gràfic, si és possible. Pots canviar de codificador mentre comparteixes. El canvi al navegador, o des d’ell, s’aplica la propera vegada que comparteixis.",
  "host.encoderRefused": "{name} rep VP8 en lloc d’això ({error}).",
  "host.noEncoder": "Aquest codificador no funciona en aquest ordinador, així que comprimeix el navegador. A la pàgina d’ajuda veuràs què cal instal·lar.",
- "host.noneWorks": "Cap codificador funciona en aquest ordinador. Deixa de compartir, tria Navegador com a codificador i torna a compartir.",
+ "host.noneWorks": "Cap codificador funciona per a {name}. Deixa de compartir, tria Navegador com a codificador i torna a compartir.",
  "host.monitors": "Monitors",
  "host.preview": "Previsualització",
  "host.devices": "Dispositius",

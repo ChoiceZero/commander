@@ -672,7 +672,8 @@ async function join(credentials) {
     if (response.status === 429) return say(t('guest.tooMany'));
     ({ key } = await response.json());
     while (mine === attempt) {
-      const poll = await fetch('/poll', { headers: { 'X-Key': key } });
+      // no-store: otherwise Chrome lets only one window ask at a time
+      const poll = await fetch('/poll', { headers: { 'X-Key': key }, cache: 'no-store' });
       if (!poll.ok) throw new Error('session ended');
       const message = await poll.json();
       if (mine === attempt) await handle(message);

@@ -254,6 +254,9 @@ impl Connection {
             }
             "/poll" => {
                 let key = request.header("X-Key");
+                if lock(&server.state).replaced.values().any(|old| old == key) { // between two polls: it has to know, or it would come back
+                    return self.reply(200, JSON, br#"{"state": "replaced"}"#);
+                }
                 let mail = lock(&server.state).sessions.iter_mut().find(|session| session.key == key).map(|session| {
                     session.seen = Instant::now();
                     session.mail.clone()

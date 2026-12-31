@@ -88,7 +88,7 @@ Commander enthält nichts davon. Die Seite **Einrichtung** hat für jeden einen 
 - **H.264 und H.265 auf Grafik von Intel und AMD:** unter Ubuntu `intel-media-va-driver-non-free` für Intel und `mesa-va-drivers` für AMD, unter Fedora `intel-media-driver` und `mesa-va-drivers-freeworld` von [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
 - **H.264 auf dem Prozessor (x264):** `gstreamer1.0-plugins-ugly` unter Ubuntu, `gst-plugins-ugly` unter Arch.
 
-Die ersten beiden brauchen auch die Pakete unter **Auf dem Grafikchip komprimieren**. Starte Commander neu, wenn du etwas installiert hast. Wenige Browser zeigen H.265, und die anderen bekommen VP8.
+Alle brauchen auch die Pakete unter **Auf dem Grafikchip komprimieren**. Starte Commander neu, wenn du etwas installiert hast. Wenige Browser zeigen H.265, und die anderen bekommen VP8, wenn dieser Computer einen funktionierenden Encoder dafür hat.
 
 ## Erweitern statt spiegeln
 Beim Gerät **Eigener Monitor** einschalten. Der Computer erhält einen Monitor in der Größe dieses Geräts, der beim Verbinden erscheint und beim Trennen verschwindet. Ausgeschaltet wird wieder gespiegelt. Unter KDE das Häkchen zum Wiederherstellen setzen, dann fragt der Desktop nur einmal. Wenn der Browser den Bildschirm filmt, fragt er jedes Mal, welchen Monitor er zeigen soll: **Monitor starten** anklicken.

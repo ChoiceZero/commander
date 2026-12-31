@@ -222,14 +222,19 @@ function askSender() {
       drawEncoders();
       done();
     };
-    socket.onclose = done;
+    socket.onclose = () => {
+      Object.assign(sender, { ready: null, problem: sender.adding ? t('host.failed') : sender.problem, adding: '' });  // the next Add connects again
+      drawEncoders();
+      done();
+    };
     addEventListener('focus', () => socket.readyState === WebSocket.OPEN && socket.send('{"do":"list"}'));
   });
 }
-function add(id) {
+async function add(id) {
   Object.assign(sender, { adding: id, problem: '' });
-  sender.socket.send(JSON.stringify({ do: 'add', name: id }));
   drawEncoders();
+  await askSender();
+  sender.socket.send(JSON.stringify({ do: 'add', name: id }));
 }
 // What is fastest on this computer, and what is missing for it.
 function advice() {

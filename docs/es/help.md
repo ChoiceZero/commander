@@ -88,7 +88,7 @@ Commander no trae ninguno. La página **Configuración inicial** tiene un botón
 - **H.264 y H.265 en gráficos Intel y AMD:** en Ubuntu `intel-media-va-driver-non-free` para Intel y `mesa-va-drivers` para AMD, en Fedora `intel-media-driver` y `mesa-va-drivers-freeworld` de [RPM Fusion](https://rpmfusion.org/Howto/Multimedia).
 - **H.264 en el procesador (x264):** `gstreamer1.0-plugins-ugly` en Ubuntu, `gst-plugins-ugly` en Arch.
 
-Los dos primeros necesitan también los paquetes de la sección sobre comprimir en el chip gráfico. Vuelve a abrir Commander después de instalar algo. Pocos navegadores muestran H.265, y los que no pueden reciben VP8.
+Todos necesitan también los paquetes de la sección sobre comprimir en el chip gráfico. Vuelve a abrir Commander después de instalar algo. Pocos navegadores muestran H.265, y los que no pueden reciben VP8 si este equipo tiene un codificador de VP8 que funcione.
 
 ## Ampliar en vez de duplicar
 Activa **Monitor propio** junto al dispositivo. El ordenador gana un monitor del tamaño de ese dispositivo, que aparece cuando se conecta y desaparece cuando se va. Desactívalo para volver a duplicar. En KDE, marca la opción de restaurar cuando el escritorio pregunte y solo lo hará una vez. Si es el navegador el que captura la pantalla, pregunta cada vez qué monitor mostrar: pulsa **Iniciar su monitor**.
