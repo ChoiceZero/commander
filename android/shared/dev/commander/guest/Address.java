@@ -1,7 +1,10 @@
 package dev.commander.guest;
 
 import android.content.SharedPreferences;
+import android.net.http.SslCertificate;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,6 +30,21 @@ final class Address {
         int port = match.group(3) == null ? 8080 : Integer.parseInt(match.group(3));
         if (port < 1 || port > 65535) return null;
         return new Address(match.group(2).toLowerCase(Locale.ROOT), port, match.group(1) != null);
+    }
+
+    /** Of a host's certificate, as the host shows it. Null if there is none. */
+    static String fingerprint(SslCertificate certificate) {
+        byte[] der = SslCertificate.saveState(certificate).getByteArray("x509-certificate");
+        if (der == null) return null;
+        try {
+            StringBuilder text = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(der)) {
+                text.append(text.length() == 0 ? "" : ":").append(String.format("%02X", b));
+            }
+            return text.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            return null;
+        }
     }
 
     /** The preference that holds the fingerprint of the certificate trusted for this host. */

@@ -19,6 +19,9 @@ from prefs import t
 from server import autostart, command, native, native_environment, open_app
 
 
+PATIENCE = 15000  # ms for the server to end by itself: removing a virtual monitor takes Windows a second each
+
+
 def call(url, path, data=None):
     """Ask the server what the host page would. `url` is the page's. Not urllib, which may go through a proxy."""
     link = http.client.HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=30)
@@ -145,7 +148,7 @@ def main():
     def stop():
         if process and not process.stdin.closed:
             process.stdin.close()
-            window.after(3000, lambda stopping=process: stopping.poll() is None and stopping.kill())
+            window.after(PATIENCE, lambda stopping=process: stopping.poll() is None and stopping.kill())
 
     start_button = ttk.Button(buttons, text=t("tk.start"), style="Primary.TButton", command=start)
     stop_button = ttk.Button(buttons, text=t("tk.stop"), command=stop)
@@ -221,8 +224,10 @@ def main():
     def close():
         if process:
             stop()
+            window.withdraw()  # it cannot react meanwhile
+            window.update_idletasks()
             try:
-                process.wait(3)
+                process.wait(PATIENCE / 1000)
             except subprocess.TimeoutExpired:
                 process.kill()
         window.destroy()

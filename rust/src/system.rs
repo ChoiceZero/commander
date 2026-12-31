@@ -64,9 +64,9 @@ pub fn fail(reason: &str) -> ! {
 pub fn private_write(path: &Path, text: &str) -> io::Result<()> {
     private_folder(path.parent().unwrap_or(Path::new(".")))?;
     let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
+    temp.push(format!(".{}.tmp", hex(&random::<4>()))); // the control window may write the same file now
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(&temp)?.write_all(text.as_bytes())?;

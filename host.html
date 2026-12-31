@@ -245,7 +245,8 @@ function sendView(id) {
 
 function status() {
   const live = [...peers.values()].filter(p => p.pc.connectionState === 'connected').length;
-  say(!running ? t('tk.stopped') : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
+  const left = devices.some(d => d.state === 'connected' && source(d.id) && !peers.has(d.id));
+  say(!running ? t('tk.stopped') : left ? t('host.noneWorks') : stream || own.size ? t('host.sharing', { n: live }) : t('host.notSharing'));
   $('status').dataset.state = stream || own.size ? 'connected' : '';
   $('stop').hidden = !stream && !own.size;
 }
@@ -469,7 +470,9 @@ function slim(track) {
 const slots = new Set();  // fingers on this computer's touchscreen, from all devices together
 
 async function offer({ id, epoch }) {
-  const pc = source(id).native ? new ChipPeer(source(id), encoderFor(id) || encoder()) : new RTCPeerConnection();
+  const { native } = source(id), chosen = native && (encoderFor(id) || encoder() || automatic(chip.encoders));
+  if (native && !chosen) return;  // sender.py films, so the browser cannot step in. status() says it.
+  const pc = native ? new ChipPeer(source(id), chosen) : new RTCPeerConnection();
   const held = new Map();  // what is pressed, so a dropped link cannot leave it stuck
   const release = () => {
     for (const e of held.values()) {

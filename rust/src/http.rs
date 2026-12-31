@@ -388,9 +388,9 @@ impl Connection {
             "/admin" if host => admin(&server, &data),
             "/join" => {
                 let through = request.header("Host").rsplit(':').next().and_then(|port| port.parse().ok());
-                Some(server.change(|state| server.join(state, &data, self.client, self.here, through)))
+                server.answer(|state| Some(server.join(state, &data, self.client, self.here, through)))
             }
-            "/guest" | "/answer" => server.change(|state| {
+            "/guest" | "/answer" => server.answer(|state| {
                 let Some(session) = state.sessions.iter_mut().find(|session| session.key == key) else { return Some((403, json!({}))) };
                 session.seen = Instant::now();
                 if request.path == "/answer" {
@@ -410,8 +410,8 @@ impl Connection {
                 Some((200, json!({})))
             }),
             "/offer" if host => offer(&server, &data),
-            "/control" if host => data["action"].as_str().zip(data["id"].as_str()).map(|(action, id)| {
-                (if server.change(|state| server.control(state, action, id)) { 200 } else { 409 }, json!({}))
+            "/control" if host => data["action"].as_str().zip(data["id"].as_str()).and_then(|(action, id)| {
+                server.answer(|state| Some((if server.control(state, action, id) { 200 } else { 409 }, json!({}))))
             }),
             _ => Some((403, json!({}))),
         })

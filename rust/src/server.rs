@@ -177,6 +177,17 @@ impl Server {
         result
     }
 
+    /// The same for a request, which changes nothing if it is refused.
+    pub fn answer(&self, work: impl FnOnce(&mut State) -> Option<(u16, Value)>) -> Option<(u16, Value)> {
+        let mut state = lock(&self.state);
+        let result = work(&mut state);
+        if matches!(result, Some((200, _))) {
+            state.version += 1;
+            self.changed.notify_all();
+        }
+        result
+    }
+
     fn secure(self: &Arc<Self>, tls: Option<Tls>) {
         // A phone keeps its pairing per address, so each computer gets a port of its own on the phone.
         let name = tls.as_ref().map_or_else(system::host_name, |tls| tls.fingerprint.clone());
@@ -382,7 +393,9 @@ impl Server {
         }
         // One session per device: a reloaded guest replaces its old one.
         while let Some(at) = state.sessions.iter().position(|session| session.id == id) {
-            self.passes.remove(&state.sessions.remove(at).pass);
+            let old = state.sessions.remove(at);
+            old.mail.put(json!({"state": "replaced"})); // if that is another window, it must not come back by itself
+            self.passes.remove(&old.pass);
         }
         // Browsers hide LAN addresses behind *.local names that often fail to resolve,
         // so remember the real ones and write them back into the SDP.

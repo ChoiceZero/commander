@@ -164,7 +164,7 @@ assert inject(click, host="evil.example") == 404
 assert srv.backend.events == []
 
 # the host page and sender.py: messages of any size go both ways, nobody else gets in, and it ends with the page
-commander.SENDER = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print(line.strip()[::-1], flush=True)\nprint('bye')"]
+commander.SENDER = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print('y' * 70000 if line == 'long\\n' else line.strip()[::-1], flush=True)\nprint('bye')"]
 where = f"Host: localhost:{srv.server_address[1]}\r\nSec-WebSocket-Key: x\r\n\r\n".encode()
 for key, status in (("", b"404"), (srv.host_key, b"101")):
     sock = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5)
@@ -176,6 +176,8 @@ for key, status in (("", b"404"), (srv.host_key, b"101")):
     if status == b"101":
         assert talk(sock, "abc" * 50) == (0x81, "cba" * 50) and talk(sock, "x" * 127)[1] == "x" * 127
         assert talk(sock, "short") == (0x81, "trohs")
+        sock.sendall(b"\x81\x84" + bytes(4) + b"long")
+        assert exactly(sock, 10) == b"\x81\x7f" + (70000).to_bytes(8, "big") and exactly(sock, 70000) == b"y" * 70000
         sock.sendall(b"\x88\x80" + bytes(4))
         assert exactly(sock, 7) == b"\x81\x03bye\x88\x00"
     sock.close()
@@ -504,7 +506,14 @@ assert devices()[0]["state"] == "offline"
 assert call("/join", {"token": "nope"})[0] == 401
 key = call("/join", {"token": token, "standby": True})[1]["key"]
 assert devices()[0]["state"] == "disconnected"
+assert event(key) == {"state": "disconnected"}
+answer = []
+poll = threading.Thread(target=lambda: answer.append(event(key)))
+poll.start()
+time.sleep(0.2)
 again = call("/join", {"token": token})[1]["key"]
+poll.join(2)
+assert answer == [{"state": "replaced"}]  # so that the older window stays away
 assert len(devices()) == 1 and devices()[0]["state"] == "connected"
 assert call("/poll", key=key)[0] == 403  # replaced by the newer session
 
@@ -622,6 +631,7 @@ def slow_monitor(_size, number):
 
 
 real_monitor, monitors.start = monitors.start, slow_monitor
+real_kind, monitors.kind = monitors.kind, lambda: ""  # whatever this desktop has installed
 srv.extend = ["800x600"]
 assert admin("stop") == 200
 both = [threading.Thread(target=admin, args=("start",)) for _ in range(2)]
@@ -651,7 +661,7 @@ assert admin("stop") == 200
 srv.stopping = True  # nothing is added behind the back of the final clean-up
 assert not srv.add_monitor("800x600") and not srv.monitors
 srv.stopping = False
-monitors.start, srv.extend = real_monitor, []
+monitors.start, monitors.kind, srv.extend = real_monitor, real_kind, []
 assert admin("start") == 200
 login, changed = commander.autostart, []
 commander.autostart = lambda *a: changed.append(a)
@@ -983,8 +993,17 @@ assert.deepEqual(['0.0.0', '0.0.1', '0.0.2-beta.1', '0.0.2-nightly.1'].map(offer
     # settings files: every field is checked
     script = Path(__file__).with_name("pages.html").read_text(encoding="utf-8")
     functions = script[script.index("const KEYS ="):script.index("function apply(")]
+    host_page = Path(__file__).with_name("host.html").read_text(encoding="utf-8")
+    functions += host_page[host_page.index("const DEFAULTS ="):host_page.index("function settings(id)")]
     subprocess.run(["node", "-e", "const STRINGS = {en: {}, es: {}}, native = null;" + functions + """
 const assert = require('assert');
+// what the host app really saves for a device comes back, without the desktop's permission to film
+globalThis.localStorage = { 'device:0123456789abcdef': JSON.stringify({ ...DEFAULTS, extend: true, size: '1920x1080@60', zoom: 1.5, token: 'secret' }) };
+Object.defineProperty(localStorage, 'getItem', { value: key => localStorage[key] });
+const exported = JSON.stringify(collect());
+assert(!exported.includes('secret') && !exported.includes('token'));
+assert.equal(JSON.parse(parseImport(exported).settings['device:0123456789abcdef']).size, '1920x1080@60');
+assert.equal(typeof parseImport(JSON.stringify({ app: 'commander', formatVersion: 1, settings: { 'device:0123456789abcdef': JSON.stringify({ ...DEFAULTS, token: undefined }) } })), 'object');
 const file = (settings, native) => JSON.stringify({ app: 'commander', formatVersion: 1, settings, native });
 const device = values => ({ 'device:0123456789abcdef': JSON.stringify(values) });
 for (const good of [file({ prefs: '{"fps":"120","keys":false,"pen":true,"exit":"off"}', lang: 'es', theme: '' }), file(device({ control: false, left: 50, screen: '1', rotate: 12.5, wall: 2, fps: 30, mbps: 5 })),
@@ -1259,7 +1278,15 @@ def check_outside(kind, token):
     assert control("disconnect", device["id"]) == 200 and event(key) == {"state": "disconnected"}
     assert call("/offer", {"to": device["id"], "offer": "o2", "sdp": sdp}, srv.host_key)[0] == 200  # not delivered
     assert guest("connect", key) == 200 and event(key) == {"state": "connected"} and devices()[0]["epoch"] > epoch
+    answer = []
+    poll = threading.Thread(target=lambda: answer.append(event(key)))
+    poll.start()
+    time.sleep(0.2)
     again = call("/join", {"token": token})[1]["key"]
+    poll.join(2)
+    assert answer == [{"state": "replaced"}]
+    before = state()["version"]
+    assert guest("nothing", again) == 409 and call("/join", {"token": "nope"})[0] == 401 and state()["version"] == before
     assert call("/poll", key=key)[0] == 403 and len(devices()) == 1  # replaced by the newer session
     assert guest("leave", again) == 200 and devices() == [{"id": device["id"], "name": "Phone ñ", "state": "offline", "paired": True}]
 

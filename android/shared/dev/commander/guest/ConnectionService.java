@@ -34,8 +34,8 @@ public class ConnectionService extends Service {
         Intent disconnect = new Intent(this, MainActivity.class).setAction(DISCONNECT);
         Notification notification = new Notification.Builder(this, "connection")
                 .setSmallIcon(R.drawable.stat)
-                .setContentTitle("Commander")
-                .setContentText(getString(R.string.staying, intent.getStringExtra("host")))
+                .setContentTitle(intent.getStringExtra("title"))
+                .setContentText(intent.getStringExtra("text"))
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                 .addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),

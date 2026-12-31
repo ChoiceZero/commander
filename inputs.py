@@ -280,7 +280,7 @@ def put_on(device, monitor):
             with contextlib.suppress(subprocess.TimeoutExpired):
                 if not subprocess.run(["busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{event.name}",
                                        "org.kde.KWin.InputDevice", "outputName", "s", monitor],
-                                      stderr=subprocess.DEVNULL, timeout=1).returncode:
+                                      stderr=subprocess.DEVNULL, timeout=5).returncode:
                     return
         time.sleep(0.1)
     raise OSError(f"KDE does not know the input device {name}")
