@@ -254,13 +254,16 @@ impl Connection {
             }
             "/poll" => {
                 let key = request.header("X-Key");
-                if lock(&server.state).replaced.values().any(|old| old == key) { // between two polls: it has to know, or it would come back
+                let mut state = lock(&server.state);
+                if state.replaced.values().any(|old| old == key) { // between two polls: it has to know, or it would come back
+                    drop(state);
                     return self.reply(200, JSON, br#"{"state": "replaced"}"#);
                 }
-                let mail = lock(&server.state).sessions.iter_mut().find(|session| session.key == key).map(|session| {
+                let mail = state.sessions.iter_mut().find(|session| session.key == key).map(|session| {
                     session.seen = Instant::now();
                     session.mail.clone()
                 });
+                drop(state);
                 let Some(mail) = mail else { return self.reply(403, JSON, b"") };
                 let message = mail.take(Duration::from_secs(20)).unwrap_or(json!({}));
                 self.reply(200, JSON, message.to_string().as_bytes())

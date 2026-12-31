@@ -49,8 +49,9 @@ def private_write(path, text):
     """Write a file only this user can read, without ever leaving it half written."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")  # the control window may write the same file now
+    opened = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        with os.fdopen(opened, "w", encoding="utf-8") as file:
             file.write(text)
         os.replace(temp, path)
     finally:
@@ -673,7 +674,8 @@ class Handler(BaseHTTPRequestHandler):
             name = str(data.get("name", "")).strip()[:40] or "Unnamed device"
         # One session per device: a reloaded guest replaces its old one.
         for key in [k for k, s in server.sessions.items() if s["id"] == device_id]:
-            old, server.replaced[device_id] = server.sessions.pop(key), key
+            server.replaced[device_id] = key  # first, as a poll looks for the session and then here
+            old = server.sessions.pop(key)
             old["queue"].put({"state": "replaced"})  # if that is another window, it must not come back by itself
             server.passes.users.pop(old.get("pass"), None)
         # Browsers hide LAN addresses behind *.local names that often fail to resolve,

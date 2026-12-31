@@ -69,7 +69,10 @@ pub fn private_write(path: &Path, text: &str) -> io::Result<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let saved = options.open(&temp).and_then(|mut file| file.write_all(text.as_bytes())).and_then(|()| std::fs::rename(&temp, path));
+    let mut file = options.open(&temp)?;
+    let saved = file.write_all(text.as_bytes());
+    drop(file);
+    let saved = saved.and_then(|()| std::fs::rename(&temp, path));
     if saved.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
